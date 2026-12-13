@@ -59,10 +59,14 @@ short_description: API de previsión de ventas a 28 días (FastAPI + LightGBM)
 # DemandCast API
 
 API de previsión de ventas diarias a 28 días (M5, tienda CA_1). Código y documentación en
-<https://github.com/JLCorchero/DemandCast1>; dashboard en <https://demand-cast1.vercel.app>.
+<https://github.com/JLCorchero/demandcast>; dashboard en <https://demand-cast1.vercel.app>.
 Los artefactos del modelo no están en este repo: la API los descarga al arrancar de un repo privado.
 README
 }
+
+# Global (no `local`): el trap de EXIT se ejecuta cuando `main` ya ha terminado.
+TMP_DIR=""
+cleanup() { [[ -n "${TMP_DIR:-}" ]] && rm -rf -- "$TMP_DIR"; return 0; }
 
 main() {
   local root dest dry_run=0
@@ -74,9 +78,9 @@ main() {
       dest="$2"
       ;;
     "")
-      dest="$(mktemp -d)"
-      trap 'rm -rf -- "$dest"' EXIT
-      dest="$dest/space"
+      TMP_DIR="$(mktemp -d)"
+      trap cleanup EXIT
+      dest="$TMP_DIR/space"
       ;;
     *) die "argumento desconocido: $1" ;;
   esac
@@ -89,8 +93,11 @@ main() {
 
   command -v uvx >/dev/null || die "hace falta uv (uvx)"
   log "subiendo a spaces/$SPACE_ID"
-  uvx --from "$HF_UV_VERSION" hf upload "$SPACE_ID" "$dest" . --repo-type space \
-    --commit-message "Publica la API de DemandCast"
+  local sha
+  sha="$(git -C "$root" rev-parse --short HEAD)"
+  # --delete "*": borra del Space los ficheros que ya no existen (p. ej. un módulo renombrado).
+  uvx --from "$HF_UV_VERSION" hf upload "$SPACE_ID" "$dest" . --repo-type space --delete "*" \
+    --commit-message "Publica la API de DemandCast ($sha)"
 }
 
 main "$@"

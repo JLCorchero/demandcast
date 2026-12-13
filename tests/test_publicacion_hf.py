@@ -4,6 +4,7 @@ Sin red ni Docker (pasa en la CI): comprueba que `docker/hf.Dockerfile` no mete 
 en la imagen y que `docker/publicar_hf.sh --dry-run` arma un repo de Space sin datos ni secretos.
 """
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -106,3 +107,54 @@ def test_dry_run_rechaza_destino_existente_no_vacio(tmp_path: Path) -> None:
     )
     assert resultado.returncode != 0
     assert (tmp_path / "otro.txt").exists()
+
+
+def _uvx_falso(bin_dir: Path, registro: Path) -> None:
+    """`uvx` sin red: guarda sus argumentos y lo que hay en la carpeta que se sube."""
+    uvx = bin_dir / "uvx"
+    uvx.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\\n" "$@" > "{registro}"\n'
+        'carpeta="$6"\n'
+        f'[[ -f "$carpeta/Dockerfile" ]] && echo "DOCKERFILE_PRESENTE" >> "{registro}"\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uvx.chmod(0o755)
+
+
+def test_publicacion_real_sale_bien_y_limpia_el_temporal(tmp_path: Path) -> None:
+    """Regresión: el `trap` con una variable `local` fallaba al salir y dejaba el temporal."""
+    if shutil.which("bash") is None:
+        pytest.skip("hace falta bash")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    temporal = tmp_path / "tmp"
+    temporal.mkdir()
+    registro = tmp_path / "uvx_args.txt"
+    _uvx_falso(bin_dir, registro)
+    entorno = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "TMPDIR": str(temporal),
+    }
+    resultado = subprocess.run(
+        ["bash", str(PUBLICAR)], cwd=ROOT, env=entorno, capture_output=True, text=True, check=False
+    )
+    assert resultado.returncode == 0, resultado.stderr
+    assert "unbound variable" not in resultado.stderr
+    assert list(temporal.iterdir()) == [], "el temporal debe borrarse entero"
+    args = registro.read_text(encoding="utf-8").splitlines()
+    assert "DOCKERFILE_PRESENTE" in args
+    assert args[:3] == ["--from", "huggingface_hub", "hf"]
+    assert "--delete" in args
+    assert args[args.index("--delete") + 1] == "*"
+    sha = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    mensaje = args[args.index("--commit-message") + 1]
+    assert sha in mensaje
