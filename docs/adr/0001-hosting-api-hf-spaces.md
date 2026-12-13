@@ -49,11 +49,21 @@ imagen base que `docker/api.Dockerfile`. Detalles:
 - **Observabilidad:** un middleware sin dependencias escribe una línea JSON por petición en stdout
   (`endpoint`, `method`, `status`, `latency_ms`, `n_ids`, `model_version`; sin cuerpo ni IP). La recogen
   los logs nativos del Space.
-- **CORS:** en el Space, `DEMANDCAST_CORS_ORIGINS=https://demand-cast1.vercel.app` (sin `localhost`).
+- **CORS:** en el Space se mantiene `DEMANDCAST_CORS_ORIGINS=https://demand-cast1.vercel.app` (sin `*`
+  ni `localhost`) y `allow_credentials=False`. Aunque el proxy de Hugging Face refleja cualquier `Origin`,
+  responde él mismo los preflights `OPTIONS` y añade `access-control-expose-headers: *`, la lista
+  restringida conserva el contrato verificado en local y en el plan B (Azure ACA).
 - **Plan B:** Azure ACA se queda como está (0–1 réplicas, 0 €). Volver es cambiar `VITE_API_URL` en Vercel.
 
 ## Consecuencias
 
+- **Limitación conocida de CORS en `*.hf.space`:** el proxy de HF refleja cualquier `Origin` (también
+  `null`) y responde `200` a los `OPTIONS` sin pasarlos a `uvicorn`, pero nunca emite
+  `access-control-allow-credentials`. Se acepta porque la API es pública, de solo lectura, sin cookies ni
+  autenticación y con coste fijo de 0 €. No se emiten metadatos internos en cabeceras de respuesta, ya que
+  el proxy añade `access-control-expose-headers: *`. Si algún día hay sesiones, escritura o datos privados,
+  hay que salir al plan B o a un Space privado. Un Cloudflare futuro sobre dominio propio protegerá ese
+  dominio, pero no el acceso directo a `*.hf.space` mientras el Space sea público.
 - Coste marginal de 0 € y tope duro natural. El total del portfolio no cambia (~9–12 €/mes).
 - La región es EE. UU.: unos 100 ms más de latencia desde España, despreciables frente a los 25 s de hoy.
 - Dependemos de la política de Hugging Face sobre `cpu-basic` y la suspensión por inactividad. Si cambia,

@@ -55,9 +55,26 @@ API_URL=https://jlcorchero-demandcast-api.hf.space DEMO_URL=https://demand-cast1
   uv run python docker/humo.py
 ```
 
-- **CORS:** desde `https://demand-cast1.vercel.app` hay cabecera `access-control-allow-origin`; desde
-  `http://localhost:5173`, ninguna.
-- **Logs:** pestaña *Logs* del Space; hay una línea JSON por petición (`endpoint`, `status`, `latency_ms`…).
+- **CORS:** el origen de Vercel se acepta en `GET` y en el preflight `OPTIONS`, y **no** aparece
+  `access-control-allow-credentials`:
+
+  ```bash
+  curl -sS -D - -o /dev/null -H "Origin: https://demand-cast1.vercel.app" \
+    https://jlcorchero-demandcast-api.hf.space/health
+  curl -sS -D - -o /dev/null -X OPTIONS \
+    -H "Origin: https://demand-cast1.vercel.app" \
+    -H "Access-Control-Request-Method: POST" \
+    -H "Access-Control-Request-Headers: content-type" \
+    https://jlcorchero-demandcast-api.hf.space/forecast
+  ```
+
+  *Limitación conocida (ver [ADR 0001](adr/0001-hosting-api-hf-spaces.md)):* el proxy de `*.hf.space`
+  refleja cualquier `Origin` (p. ej. `http://localhost:5173`) y responde él mismo los `OPTIONS`, sin
+  `access-control-allow-credentials`. No es un fallo de `DEMANDCAST_CORS_ORIGINS`: la restricción de
+  `CORSMiddleware` se verifica con `uv run pytest tests/test_api.py -k cors` y sigue activa en Docker local
+  y en el plan B (Azure).
+- **Logs:** pestaña *Logs* del Space; hay una línea JSON por cada petición `GET`/`POST` que llega al
+  contenedor (`endpoint`, `status`, `latency_ms`…). Los `OPTIONS` no aparecen porque los responde el proxy.
 
 ## 5. Dashboard
 
