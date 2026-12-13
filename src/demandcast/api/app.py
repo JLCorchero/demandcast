@@ -14,7 +14,10 @@ Sin DuckDB en consulta, MLflow ni shap: cada petición llama a las funciones pur
 """
 
 import json
+import logging
 import os
+import sys
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -24,6 +27,7 @@ from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 
 from demandcast.api import esquemas, servicio
+from demandcast.api.descarga import ensure_artifacts
 from demandcast.models.explicacion import explain_from_artifacts
 from demandcast.models.inferencia import (
     MEAN_MODEL_FILE,
@@ -104,15 +108,35 @@ def _resolve(state, ids: list[str]) -> list[str]:
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
+REQUEST_LOGGER_NAME = "demandcast.api.peticiones"
+
+
+def _configure_request_logger() -> logging.Logger:
+    """Logger de peticiones en INFO con un único `StreamHandler` a stdout (sin duplicar)."""
+    logger = logging.getLogger(REQUEST_LOGGER_NAME)
+    logger.setLevel(logging.INFO)
+    if not any(type(handler) is logging.StreamHandler for handler in logger.handlers):
+        handler = logging.StreamHandler(sys.stdout)
+        handler.setFormatter(logging.Formatter("%(message)s"))
+        logger.addHandler(handler)
+    return logger
+
+
 def create_app(
     artifacts_dir: str | Path | None = None,
     summary_path: str | Path | None = None,
 ) -> FastAPI:
     """Crea la app FastAPI; los artefactos se cargan en el `lifespan`, no aquí."""
+    request_logger = _configure_request_logger()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         directory = _resolve_artifacts_dir(artifacts_dir)
+        repo_id = os.environ.get("DEMANDCAST_ARTIFACTS_REPO")
+        if repo_id:
+            revision = os.environ.get("DEMANDCAST_ARTIFACTS_REVISION", "main")
+            token = os.environ.get("HF_TOKEN")
+            ensure_artifacts(directory, repo_id, revision, token)
         artifacts = _load_artifacts(directory)
         item_to_id, meta = servicio.build_indexes(artifacts.future_rows)
         app.state.artifacts = artifacts
@@ -142,6 +166,31 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def log_request(request: Request, call_next):
+        """Una línea JSON por petición: sin cuerpo, IP, cabeceras ni ids concretos."""
+        started = time.perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            route = request.scope.get("route")
+            artifacts = getattr(request.app.state, "artifacts", None)
+            record = {
+                "event": "request",
+                "method": request.method,
+                "endpoint": route.path if route is not None else None,
+                "status": status,
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
+                "n_ids": getattr(request.state, "n_ids", None),
+                "model_version": (
+                    artifacts.metadata["model_version"] if artifacts is not None else None
+                ),
+            }
+            request_logger.info(json.dumps(record, ensure_ascii=False))
+
     @app.get("/health", response_model=esquemas.HealthResponse, tags=["Estado"])
     def health(request: Request) -> dict:
         artifacts = request.app.state.artifacts
@@ -170,6 +219,7 @@ def create_app(
         responses={404: {"model": esquemas.ErrorResponse, "description": _DESC_404_SERIES}},
     )
     def forecast(payload: esquemas.ForecastRequest, request: Request) -> dict:
+        request.state.n_ids = len(payload.ids)
         state = request.app.state
         resolved = _resolve(state, payload.ids)
 
@@ -200,6 +250,7 @@ def create_app(
         ],
         request: Request,
     ) -> dict:
+        request.state.n_ids = 1
         state = request.app.state
         resolved = _resolve(state, [series_id])
         explanation = explain_from_artifacts(state.artifacts, resolved[0])
