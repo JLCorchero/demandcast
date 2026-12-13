@@ -1,3 +1,5 @@
+<img src="docs/assets/demandcast-icon.svg" alt="Logo de DemandCast" width="72" />
+
 # DemandCast
 
 [![CI](https://github.com/JLCorchero/DemandCast1/actions/workflows/ci.yml/badge.svg)](https://github.com/JLCorchero/DemandCast1/actions/workflows/ci.yml)
