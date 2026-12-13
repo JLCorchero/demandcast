@@ -108,12 +108,12 @@ def _resolve(state, ids: list[str]) -> list[str]:
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
-PETICIONES_LOGGER = "demandcast.api.peticiones"
+REQUEST_LOGGER_NAME = "demandcast.api.peticiones"
 
 
-def _configurar_logger_peticiones() -> logging.Logger:
+def _configure_request_logger() -> logging.Logger:
     """Logger de peticiones en INFO con un único `StreamHandler` a stdout (sin duplicar)."""
-    logger = logging.getLogger(PETICIONES_LOGGER)
+    logger = logging.getLogger(REQUEST_LOGGER_NAME)
     logger.setLevel(logging.INFO)
     if not any(type(handler) is logging.StreamHandler for handler in logger.handlers):
         handler = logging.StreamHandler(sys.stdout)
@@ -127,7 +127,7 @@ def create_app(
     summary_path: str | Path | None = None,
 ) -> FastAPI:
     """Crea la app FastAPI; los artefactos se cargan en el `lifespan`, no aquí."""
-    logger_peticiones = _configurar_logger_peticiones()
+    request_logger = _configure_request_logger()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -167,9 +167,9 @@ def create_app(
     )
 
     @app.middleware("http")
-    async def registrar_peticion(request: Request, call_next):
+    async def log_request(request: Request, call_next):
         """Una línea JSON por petición: sin cuerpo, IP, cabeceras ni ids concretos."""
-        inicio = time.perf_counter()
+        started = time.perf_counter()
         status = 500
         try:
             response = await call_next(request)
@@ -178,18 +178,18 @@ def create_app(
         finally:
             route = request.scope.get("route")
             artifacts = getattr(request.app.state, "artifacts", None)
-            registro = {
+            record = {
                 "event": "request",
                 "method": request.method,
                 "endpoint": route.path if route is not None else None,
                 "status": status,
-                "latency_ms": round((time.perf_counter() - inicio) * 1000, 1),
+                "latency_ms": round((time.perf_counter() - started) * 1000, 1),
                 "n_ids": getattr(request.state, "n_ids", None),
                 "model_version": (
                     artifacts.metadata["model_version"] if artifacts is not None else None
                 ),
             }
-            logger_peticiones.info(json.dumps(registro, ensure_ascii=False))
+            request_logger.info(json.dumps(record, ensure_ascii=False))
 
     @app.get("/health", response_model=esquemas.HealthResponse, tags=["Estado"])
     def health(request: Request) -> dict:
