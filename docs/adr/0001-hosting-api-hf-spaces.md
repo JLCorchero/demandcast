@@ -1,6 +1,6 @@
 # ADR 0001 — Hosting de la API en Hugging Face Spaces (bloque 8)
 
-- **Estado:** propuesto (pendiente de la pre-revisión de Neon y del visto bueno del usuario)
+- **Estado:** aceptado e implantado (pre-revisión de Neon aplicada; Space en producción el 2026-12-13)
 - **Fecha:** 2026-12-08
 - **Decisores:** usuario + Orquestador; comparación de opciones del Auditor (Neon, 2026-12-08)
 

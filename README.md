@@ -2,7 +2,7 @@
 
 # DemandCast
 
-[![CI](https://github.com/JLCorchero/DemandCast1/actions/workflows/ci.yml/badge.svg)](https://github.com/JLCorchero/DemandCast1/actions/workflows/ci.yml)
+[![CI](https://github.com/JLCorchero/demandcast/actions/workflows/ci.yml/badge.svg)](https://github.com/JLCorchero/demandcast/actions/workflows/ci.yml)
 
 Previsión de ventas diarias a 28 días para retail, con el error del modelo traducido a euros
 perdidos por roturas de stock y por sobrestock. Usa el subconjunto de M5 Forecasting (Walmart) de la
@@ -14,16 +14,16 @@ backtesting temporal de origen móvil.
 ## Pruébalo
 
 - Dashboard: <https://demand-cast1.vercel.app>
-- API (Swagger): <https://demandcast-api.blackocean-2254d834.spaincentral.azurecontainerapps.io/docs>
+- API (Swagger): <https://jlcorchero-demandcast-api.hf.space/docs>
 - Vídeo de presentación (45 s, en LinkedIn): <https://lnkd.in/p/eRfTbwZa>
 
 ![DemandCast — Resumen ejecutivo y política de inventario óptima](docs/assets/demandcast-dashboard.png)
 
 El dashboard (React) tiene cuatro vistas: resumen de la tienda con las alertas, producto con
 previsión, banda del 80 %, pedido y SHAP, simulador del cuantil de pedido y backtesting con el
-bootstrap. La API escala a cero para costar 0 €: tras un rato sin visitas, la primera petición
-tarda unos 25-30 s (26 s en la prueba en frío) y después responde en menos de 1 s; el dashboard
-carga al instante con el resumen del backtesting y muestra «Despertando la API…» mientras arranca.
+bootstrap. La API corre en un Space de Hugging Face que se mantiene despierto con un chequeo cada
+hora; si alguna vez se duerme, el dashboard carga al instante con el resumen del backtesting y
+muestra «Despertando la API…» mientras arranca.
 
 ## Resultados
 
@@ -83,7 +83,7 @@ flowchart LR
     DB --> BT[Backtesting W1–W4<br/>baselines · LightGBM · CQR]
     BT --> ML[MLflow + Informes<br/>WAPE · € · Bootstrap · SHAP]
     DB --> TR[Entrenamiento final<br/>8 boosters · 65 MB]
-    TR --> API[API FastAPI<br/>Azure ACA · escala a 0]
+    TR --> API[API FastAPI<br/>Hugging Face Spaces]
     API --> UI[Dashboard React + What-If<br/>Vercel]
 ```
 
@@ -182,11 +182,13 @@ Las consultas de análisis están en `sql/10` a `sql/19` y la exploración, en `
 
 ## Despliegue
 
-La API se empaqueta en Docker y corre en Azure Container Apps (plan Consumption, escala a cero) a
-partir de una imagen privada en GHCR; se construye y se sube desde un equipo local y se despliega a
-mano con `az`. El dashboard está en Vercel (plan gratuito, se despliega con cada push a `main`). El
-coste objetivo es 0 €/mes, con una alerta de presupuesto de 5 €. Guía paso a paso en
-[docs/despliegue.md](docs/despliegue.md).
+La API corre en un Space Docker de Hugging Face (`cpu-basic`, 0 € marginales). El Space solo tiene el
+código: los artefactos del modelo están en un repo privado de Hugging Face, fijados a una revisión, y
+la API los descarga al arrancar. Escribe una línea de log JSON por petición, y un workflow de GitHub
+la mantiene despierta llamando a `/health` cada hora. El dashboard está en Vercel (plan gratuito, se
+despliega con cada push a `main`). Decisión en [ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md) y
+guía en [docs/despliegue_hf.md](docs/despliegue_hf.md). Azure Container Apps queda como plan B
+([docs/despliegue.md](docs/despliegue.md)).
 
 ## Desarrollo
 

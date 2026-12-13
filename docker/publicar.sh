@@ -12,7 +12,7 @@
 # ningún token: la sesión en ghcr.io la inicia el usuario antes (ver el mensaje de error).
 set -euo pipefail
 
-REPO_URL="https://github.com/JLCorchero/DemandCast1"
+REPO_URL="https://github.com/JLCorchero/demandcast"
 PLATFORM="linux/amd64"
 
 mostrar_ayuda() {
