@@ -5,6 +5,7 @@ en la imagen y que `docker/publicar_hf.sh --dry-run` arma un repo de Space sin d
 """
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -146,7 +147,9 @@ def test_publicacion_real_sale_bien_y_limpia_el_temporal(tmp_path: Path) -> None
     assert list(temporal.iterdir()) == [], "el temporal debe borrarse entero"
     args = registro.read_text(encoding="utf-8").splitlines()
     assert "DOCKERFILE_PRESENTE" in args
-    assert args[:3] == ["--from", "huggingface_hub", "hf"]
+    assert args[0] == "--from"
+    assert args[1].startswith("huggingface_hub==")
+    assert args[2] == "hf"
     assert "--delete" in args
     assert args[args.index("--delete") + 1] == "*"
     sha = subprocess.run(
@@ -158,3 +161,28 @@ def test_publicacion_real_sale_bien_y_limpia_el_temporal(tmp_path: Path) -> None
     ).stdout.strip()
     mensaje = args[args.index("--commit-message") + 1]
     assert sha in mensaje
+
+
+@pytest.mark.parametrize("dockerfile", ["api.Dockerfile", "hf.Dockerfile"])
+def test_uvicorn_sin_access_log(dockerfile: str) -> None:
+    """El log JSON propio sustituye al de Uvicorn, que volcaría IP y `/explain/<id>`."""
+    cmd = [
+        line for line in _instrucciones(ROOT / "docker" / dockerfile) if line.startswith("CMD [")
+    ]
+    assert len(cmd) == 1
+    assert '"--no-access-log"' in cmd[0]
+
+
+def test_compose_solo_publica_puertos_en_localhost() -> None:
+    puertos = [
+        line.strip().strip("- ").strip('"')
+        for line in (ROOT / "compose.yaml").read_text(encoding="utf-8").splitlines()
+        if line.strip().startswith('- "') and ":" in line
+    ]
+    assert puertos, "compose.yaml debe publicar algún puerto"
+    assert all(puerto.startswith("127.0.0.1:") for puerto in puertos), puertos
+
+
+def test_publicar_hf_fija_la_version_de_huggingface_hub() -> None:
+    texto = PUBLICAR.read_text(encoding="utf-8")
+    assert re.search(r'HF_UV_VERSION="huggingface_hub==\d+\.\d+\.\d+"', texto)

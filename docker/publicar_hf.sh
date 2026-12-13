@@ -13,7 +13,7 @@
 set -Eeuo pipefail
 
 readonly SPACE_ID="${HF_SPACE_ID:-JLCorchero/demandcast-api}"
-readonly HF_UV_VERSION="huggingface_hub"
+readonly HF_UV_VERSION="huggingface_hub==2.7.0"
 
 log() { printf '[publicar_hf] %s\n' "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
