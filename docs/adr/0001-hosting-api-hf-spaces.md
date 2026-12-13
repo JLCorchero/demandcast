@@ -1,8 +1,8 @@
 # ADR 0001 — Hosting de la API en Hugging Face Spaces (bloque 8)
 
-- **Estado:** aceptado e implantado (pre-revisión de Neon aplicada; Space en producción el 2026-12-13)
+- **Estado:** aceptado e implantado (pre-revisión del auditor aplicada; Space en producción el 2026-12-13)
 - **Fecha:** 2026-12-08
-- **Decisores:** usuario + Orquestador; comparación de opciones del Auditor (Neon, 2026-12-08)
+- **Decisores:** usuario + Orquestador; comparación de opciones del auditor (2026-12-08)
 
 ## Contexto
 
@@ -11,7 +11,7 @@ Container Apps (Consumption, 0–1 réplicas). Cuesta 0 €, pero escala a cero 
 primera petición tarda ~25 s. El dashboard (Vercel) carga al instante con el resumen de respaldo, pero
 producto, previsión y SHAP esperan ese arranque.
 
-Restricciones de `~/Documents/Obsidian/Stacks Proyectos/Pagos infraestructuras.md`:
+Restricciones del inventario de suscripciones del autor:
 - reutilizar primero lo `Activo` y compartible;
 - calcular el coste marginal frente al objetivo global del portfolio (≤ 20 €/mes);
 - **tope duro obligatorio** (prepago o corte automático; las alertas no cuentan);
@@ -32,7 +32,7 @@ Además, los artefactos derivados de M5 no se publican (`MEMORY.md`: licencia de
 | **Hugging Face Spaces Docker (`cpu-basic`)** | **0 €** (HF PRO ya activa por FinRAG; `cpu-basic` no factura cómputo) | **sí, natural** (hardware gratuito: no hay nada que facturar) | duerme tras **48 h** sin visitas | **elegida** |
 
 Las tarifas de Fly.io se verificaron en su documentación oficial el 2026-12-08. Las de Railway, Sliplane y
-el resto las verificó Neon en las webs oficiales ese mismo día.
+el resto las verificó el auditor en las webs oficiales ese mismo día.
 
 ## Decisión
 

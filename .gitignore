@@ -47,3 +47,14 @@ video/
 
 # Estado operativo interno de sesiones de agentes (archivado fuera del repo público)
 MEMORY.md
+
+# Variables de entorno (solo se publica la plantilla)
+.env.*
+!.env.example
+
+# Material interno de trabajo (tickets, diseños y skills de agentes): solo en local
+docs/tareas/
+docs/superpowers/
+.agents/
+.claude/skills/
+skills-lock.json
