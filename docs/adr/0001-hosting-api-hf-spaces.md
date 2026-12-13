@@ -64,6 +64,12 @@ imagen base que `docker/api.Dockerfile`. Detalles:
   el proxy añade `access-control-expose-headers: *`. Si algún día hay sesiones, escritura o datos privados,
   hay que salir al plan B o a un Space privado. Un Cloudflare futuro sobre dominio propio protegerá ese
   dominio, pero no el acceso directo a `*.hf.space` mientras el Space sea público.
+- **Sin límite de peticiones (aceptado, auditoría AppSec del bloque 8):** `/forecast` (hasta 100 series con
+  8 boosters) y `/explain` (TreeSHAP) gastan CPU y una ráfaga puede saturar las 2 vCPU del Space. Solo
+  afecta a la disponibilidad: el coste es fijo (0 €) y no hay datos privados. Un límite por IP en la app no
+  es fiable detrás del proxy de HF, y Cloudflare sobre un dominio propio no cubre `*.hf.space`. Si la API
+  pasara a uso real, primero un `asyncio.Semaphore` en la inferencia y después el plan B o un Space privado
+  detrás de un proxy con rate limiting.
 - Coste marginal de 0 € y tope duro natural. El total del portfolio no cambia (~9–12 €/mes).
 - La región es EE. UU.: unos 100 ms más de latencia desde España, despreciables frente a los 25 s de hoy.
 - Dependemos de la política de Hugging Face sobre `cpu-basic` y la suspensión por inactividad. Si cambia,
