@@ -8,11 +8,9 @@ Previsión de ventas diarias a 28 días para retail, con el error del modelo tra
 
 - **Dashboard:** <https://demand-cast1.vercel.app>
 - **API (Swagger):** <https://jlcorchero-demandcast-api.hf.space/docs>
-- **Vídeo de presentación (45 s, en LinkedIn):** <https://lnkd.in/p/eRfTbwZa>
+- **Vídeo (45 s):** <https://lnkd.in/p/eRfTbwZa> (en LinkedIn)
 
 ![DemandCast: resumen ejecutivo y política de inventario óptima](docs/assets/demandcast-dashboard.png)
-
-El dashboard (React) tiene cuatro vistas: resumen de la tienda con las alertas, detalle de producto con previsión, banda del 80 %, pedido y SHAP, simulador del cuantil de pedido (What-If) y backtesting con el bootstrap. La API corre en un Space de Hugging Face que se mantiene despierto con un chequeo cada hora; si alguna vez se duerme, el dashboard carga al instante con el resumen del backtesting y muestra «Despertando la API…» mientras arranca.
 
 ## El problema
 
@@ -36,7 +34,10 @@ flowchart LR
     API --> UI[Dashboard React + What-If<br/>Vercel]
 ```
 
-El dashboard es una SPA estática (React, TypeScript, Vite, Tailwind y Recharts) que llama a la API FastAPI desde el navegador (CORS). Dónde corre cada pieza está detallado en [Coste y despliegue](#coste-y-despliegue) y el árbol de carpetas, en [Estructura](#estructura).
+- **Datos y features:** DuckDB y SQL (`sql/01` a `sql/06`) procesan 4,78M filas de M5 para construir `sales_daily`, `features_daily` y `future_features` desde el origen temporal sin fugas.
+- **Modelado y calibración:** LightGBM global genera previsiones puntuales, intervalos calibrados con CQR (80 % y 95 %) y el cuantil de pedido óptimo τ_c, validados en 4 ventanas de backtesting temporal (W1–W4) y registrados en MLflow.
+- **Entrenamiento final y API:** 8 boosters (65 MB) servidos con FastAPI en un Space Docker de Hugging Face (`/health`, `/overview`, `/series`, `/forecast`, `/explain`, `/summary`), con alertas explícitas (`warning`) para series obsoletas.
+- **Dashboard:** SPA estática en React, TypeScript, Vite, Tailwind y Recharts desplegada en Vercel (CORS), con cuatro vistas: resumen de la tienda con alertas, detalle de producto (previsión, banda del 80 %, pedido y SHAP), simulador del cuantil de pedido (What-If) y backtesting con bootstrap. Si el Space se duerme, carga al instante con el resumen del backtesting y muestra «Despertando la API…» mientras arranca.
 
 ## Resultados
 
@@ -68,78 +69,43 @@ Cifras tomadas de [`resumen_backtesting.json`](docs/resultados/resumen_backtesti
 
 ## Decisiones clave
 
-| Decisión | Elección | Motivo y referencia |
-| :--- | :--- | :--- |
-| Hosting de la API | Space Docker en Hugging Face (`cpu-basic`) + artefactos en repo privado | Coste marginal 0 €, tope duro natural y sin exponer artefactos derivados de M5 ([ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md)). |
-| Política de pedido | Cuantil de coste óptimo τ_c (LightGBM cuantílico + CQR) | Ahorra 19.852 €/ventana (30,7 %) frente a pedir la previsión puntual ([coste](docs/resultados/coste.md), [intervalos](docs/resultados/intervalos.md)). |
-| Validación temporal | Backtesting multi-origen móvil (W1–W4) con historia expansiva | Evita fugas temporales y mide mejora real con bootstrap pareado por serie ([bootstrap](docs/resultados/bootstrap.md)). |
-| Series obsoletas | Alerta (`warning`) en la API para series con ≥ 28 días sin ventas | Visibiliza las 62 series detectadas vía SHAP sin alterar a mano la política validada ([SHAP](docs/resultados/shap.md)). |
+| Referencia | Decisión |
+|---|---|
+| [ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md) | Hosting de la API en Space Docker de Hugging Face (`cpu-basic`) con artefactos en repo privado: coste marginal 0 €, tope duro natural y sin exponer artefactos derivados de M5 |
+| [coste](docs/resultados/coste.md) · [intervalos](docs/resultados/intervalos.md) | Política de pedido con cuantil de coste óptimo τ_c (LightGBM cuantílico + CQR): ahorra 19.852 €/ventana (30,7 %) frente a pedir la previsión puntual |
+| [bootstrap](docs/resultados/bootstrap.md) | Validación temporal mediante backtesting multi-origen móvil (W1–W4) con historia expansiva y bootstrap pareado por serie para evitar fugas temporales |
+| [SHAP](docs/resultados/shap.md) | Alerta (`warning`) en la API para las 62 series con ≥ 28 días sin ventas detectadas vía SHAP, sin alterar a mano la política validada |
 
 ## Coste y despliegue
 
-La API corre en un Space Docker de Hugging Face (`cpu-basic`, 0 € marginales). El Space solo tiene el código: los artefactos del modelo están en un repo privado de Hugging Face, fijados a una revisión, y la API los descarga al arrancar. Escribe una línea de log JSON por petición, y un workflow de GitHub la mantiene despierta llamando a `/health` cada hora. El dashboard está en Vercel (plan gratuito, se despliega con cada push a `main`). Decisión en [ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md) y guía en [docs/despliegue_hf.md](docs/despliegue_hf.md). Azure Container Apps queda como plan B ([docs/despliegue.md](docs/despliegue.md)).
+| Concepto | Coste |
+|---|---|
+| Ejecución local completa | 0 € |
+| API: Space Docker en Hugging Face (`cpu-basic`) + repo privado de artefactos | 0 €/mes |
+| Dashboard: Vercel (plan gratuito) | 0 €/mes |
+| Mantenimiento activo (chequeo horario a `/health` en GitHub Actions) | 0 €/mes |
+
+El Space de Hugging Face solo contiene el código: los artefactos del modelo viven en un repo privado de Hugging Face fijados a una revisión y la API los descarga al arrancar. La API escribe una línea de log JSON por petición, un workflow horario de GitHub Actions la mantiene despierta llamando a `/health` y el dashboard se despliega en Vercel con cada push a `main`. Decisión en [ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md), guía principal en [`docs/despliegue_hf.md`](docs/despliegue_hf.md) y plan B en Azure Container Apps en [`docs/despliegue.md`](docs/despliegue.md).
 
 ## Ejecución local
 
-### Con Docker
-
-La API necesita `artifacts/forecast/` (ver más abajo cómo generarlo) porque se copia a la imagen.
+Requisitos: [`uv`](https://docs.astral.sh/uv/), Node para el dashboard, Docker (opcional) y cuenta de Kaggle para descargar M5.
 
 ```bash
+# Con Docker (necesita artifacts/forecast/, que se copia a la imagen):
 docker compose up -d --build --wait   # API en :8000 y dashboard en :8501
 uv run python docker/humo.py          # prueba de humo
 docker compose down
-```
 
-### Sin Docker
-
-```bash
+# Sin Docker:
 uv sync --all-extras
-uv run --extra api uvicorn demandcast.api.app:app            # API en :8000
-cd frontend && npm ci && VITE_API_URL=http://localhost:8000 npm run dev   # dashboard en :5173
+uv run --extra api uvicorn demandcast.api.app:app                          # API en :8000
+cd frontend && npm ci && VITE_API_URL=http://localhost:8000 npm run dev    # dashboard en :5173
 ```
 
 El dashboard toma la URL de la API de `VITE_API_URL` al compilar (en Docker, de `DEMANDCAST_API_URL` al arrancar). La API busca los artefactos en `DEMANDCAST_ARTIFACTS_DIR` (por defecto `artifacts/forecast`), el resumen en `DEMANDCAST_SUMMARY_PATH` y admite los orígenes de `DEMANDCAST_CORS_ORIGINS` (lista por comas; si falta, solo `http://localhost:5173` y `http://localhost:8501`; `*` hay que pedirlo explícitamente).
 
-### Generación de artefactos y backtesting
-
-Los artefactos salen del entrenamiento final, que necesita la base DuckDB (sección Datos) y tarda unos 23 min:
-
-```bash
-uv run python -m demandcast.models.entrenamiento_final       # --no-mlflow para no registrar el run
-```
-
-Para reproducir el backtesting y los informes:
-
-```bash
-uv run python -m demandcast.evaluation.ejecutar_backtesting  # 5 modelos x 4 ventanas (~14 min)
-uv run python -m demandcast.evaluation.ejecutar_cuantiles    # cuantílicos para intervalos y pedido
-uv run python -m demandcast.evaluation.informe_modelos       # también informe_baselines, _coste, _intervalos y _bootstrap
-```
-
-### Datos
-
-1. Autentícate en Kaggle con OAuth (se abre el navegador): `uv run kaggle auth login`. Alternativas: un token de *Settings → API* en la variable `KAGGLE_API_TOKEN` o en `~/.kaggle/access_token`. El antiguo `~/.kaggle/kaggle.json` sigue funcionando, pero Kaggle lo considera legacy y tiene prioridad sobre OAuth.
-2. Acepta las reglas de la competición [M5 Forecasting - Accuracy](https://www.kaggle.com/competitions/m5-forecasting-accuracy).
-3. Descarga y filtra:
-
-```bash
-uv run python data/descargar_m5.py                  # descarga y filtra
-uv run python data/descargar_m5.py --paso filtrar   # solo regenera el subconjunto
-uv run python data/descargar_m5.py --forzar         # vuelve a descargar los originales
-```
-
-El script es idempotente: si los originales ya están en `data/raw/`, no se conecta a Kaggle.
-
-4. Carga en DuckDB (crea `data/demandcast.duckdb`):
-
-```bash
-uv run python -m demandcast.features.cargar_duckdb
-```
-
-Ejecuta en orden las consultas `sql/01` a `sql/06` (~35 s). `sales_daily` tiene una fila por producto y día, con calendario, SNAP de California y precio semanal, y empieza en la primera semana con precio de cada producto; `features_daily` y `future_features` añaden las variables del modelo. Las consultas de análisis están en `sql/10` a `sql/19` y la exploración, en `notebooks/`.
-
-### Verificación y CI
+Verificación y CI:
 
 ```bash
 uv run ruff check .
@@ -148,15 +114,29 @@ uv run pytest
 cd frontend && npm run build && node --test --experimental-strip-types src/lib/contrato.test.ts
 ```
 
-Los tests de contrato comprueban que los tipos del dashboard (`types/api.ts`) coinciden campo a campo, y con la misma nulabilidad, con los esquemas de la API (`api/esquemas.py`), y que el resumen de respaldo (`fallbackSummary.ts`) es copia exacta de `resumen_backtesting.json`.
+Los tests de contrato comprueban que los tipos del dashboard (`types/api.ts`) coinciden campo a campo y con la misma nulabilidad con los esquemas de la API (`api/esquemas.py`), y que `fallbackSummary.ts` es copia exacta de `resumen_backtesting.json`. La CI de GitHub Actions ejecuta lo mismo en cada push y PR a `main`, en un clon limpio sin datos (los tests marcados `datos_reales` se omiten si no se ha descargado M5).
 
-La CI de GitHub Actions ejecuta lo mismo en cada push y PR a `main`, en un clon limpio sin datos. Los tests marcados `datos_reales` verifican las cifras del subconjunto real y se omiten si no se ha descargado M5.
+### Datos, artefactos y backtesting
+
+1. Autentícate en Kaggle con OAuth (`uv run kaggle auth login`; también sirven `KAGGLE_API_TOKEN`, `~/.kaggle/access_token` o el legacy `~/.kaggle/kaggle.json`, que tiene prioridad sobre OAuth) y acepta las reglas de [M5 Forecasting - Accuracy](https://www.kaggle.com/competitions/m5-forecasting-accuracy).
+2. Descarga, carga en DuckDB y reproduce el entrenamiento o el backtesting:
+
+```bash
+uv run python data/descargar_m5.py                            # idempotente (--paso filtrar | --forzar)
+uv run python -m demandcast.features.cargar_duckdb            # ejecuta sql/01 a sql/06 (~35 s) -> data/demandcast.duckdb
+uv run python -m demandcast.models.entrenamiento_final        # artefactos finales (~23 min; --no-mlflow para omitir MLflow)
+uv run python -m demandcast.evaluation.ejecutar_backtesting   # 5 modelos x 4 ventanas (~14 min)
+uv run python -m demandcast.evaluation.ejecutar_cuantiles     # cuantílicos para intervalos y pedido
+uv run python -m demandcast.evaluation.informe_modelos        # también informe_baselines, _coste, _intervalos y _bootstrap
+```
+
+`sales_daily` tiene una fila por producto y día (calendario, SNAP de California y precio semanal, desde la primera semana con precio de cada producto); `features_daily` y `future_features` añaden las variables del modelo. Las consultas de análisis están en `sql/10` a `sql/19` y la exploración, en `notebooks/`.
 
 ## Limitaciones
 
-- Una sola tienda (CA_1) y tres categorías: no se sabe si los resultados se mantienen en otras.
-- CQR supone intercambiabilidad, que en series temporales no se cumple: es una corrección empírica, y la cobertura se mide fuera de la calibración.
-- Los datos y los artefactos no van a Git por la licencia de M5.
+- **Alcance del dataset:** una sola tienda (CA_1) y tres categorías; no se sabe si los resultados se mantienen en otras.
+- **Supuesto de CQR:** supone intercambiabilidad, que en series temporales no se cumple; es una corrección empírica y la cobertura se mide fuera de la calibración.
+- **Licencia de M5:** los datos y los artefactos no van a Git por las condiciones de la competición.
 
 ## Estructura
 
