@@ -14,7 +14,7 @@ Previsión de ventas diarias a 28 días para retail, con el error del modelo tra
 
 ## El problema
 
-En reposición retail, equivocarse por defecto (rotura de stock) cuesta mucho más que equivocarse por exceso (sobrestock). Optimizar solo métricas simétricas como MAE o WAPE deja dinero sobre la mesa: hace falta traducir la incertidumbre de la demanda a una decisión de pedido expresada en euros.
+En reposición retail, equivocarse por defecto (rotura de stock) cuesta mucho más que equivocarse por exceso (sobrestock). Optimizar solo métricas simétricas como MAE o WAPE ignora esa asimetría: hace falta traducir la incertidumbre de la demanda a una decisión de pedido en euros.
 
 DemandCast trabaja sobre el subconjunto de M5 Forecasting (Walmart) de la tienda **CA_1** y las categorías **FOODS**, **HOUSEHOLD** y **HOBBIES**: 3.049 series diarias de 1.941 días (2011-01-29 a 2016-05-22).
 
