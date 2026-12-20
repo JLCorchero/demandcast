@@ -9,7 +9,8 @@ Azure Container Apps queda como **plan B** ([despliegue.md](despliegue.md)).
 - **Artefactos:** repo **privado** de modelos `JLCorchero/demandcast-artefactos`. El Space es público y no
   los contiene: la API los descarga al arrancar (`src/demandcast/api/descarga.py`).
 - **Dashboard:** Vercel con `VITE_API_URL` apuntando al Space.
-- **Mantener caliente:** `.github/workflows/uptime.yml` llama a `/health` cada hora.
+- **Suspensión por inactividad:** no hay ping horario a `/health`; el Space duerme tras 48 h sin
+  visitas y despierta bajo demanda (el dashboard carga el resumen de respaldo mientras arranca).
 
 ## 1. Requisitos
 
@@ -92,5 +93,3 @@ después, *Redeploy*.
 
 - **El Space no arranca y el log dice «Se necesita configurar el token HF_TOKEN»:** falta el secreto.
 - **«No se pudo consultar el repositorio …»:** token sin acceso al repo privado, o revisión inexistente.
-- **El workflow de uptime está en pausa:** GitHub pausa los cron de repos públicos tras 60 días sin
-  actividad. Se reactiva con *Enable workflow* en la pestaña *Actions* o lanzándolo a mano.

@@ -83,9 +83,8 @@ Cifras tomadas de [`resumen_backtesting.json`](docs/resultados/resumen_backtesti
 | Ejecución local completa | 0 € |
 | API: Space Docker en Hugging Face (`cpu-basic`) + repo privado de artefactos | 0 €/mes |
 | Dashboard: Vercel (plan gratuito) | 0 €/mes |
-| Mantenimiento activo (chequeo horario a `/health` en GitHub Actions) | 0 €/mes |
 
-El Space de Hugging Face solo contiene el código: los artefactos del modelo viven en un repo privado de Hugging Face fijados a una revisión y la API los descarga al arrancar. La API escribe una línea de log JSON por petición, un workflow horario de GitHub Actions la mantiene despierta llamando a `/health` y el dashboard se despliega en Vercel con cada push a `main`. Decisión en [ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md), guía principal en [`docs/despliegue_hf.md`](docs/despliegue_hf.md) y plan B en Azure Container Apps en [`docs/despliegue.md`](docs/despliegue.md).
+El Space de Hugging Face solo contiene el código: los artefactos del modelo viven en un repo privado de Hugging Face fijados a una revisión y la API los descarga al arrancar. La API escribe una línea de log JSON por petición, no hay ping horario a `/health` (el Space duerme tras 48 h sin visitas y despierta bajo demanda) y el dashboard se despliega en Vercel con cada push a `main`. Decisión en [ADR 0001](docs/adr/0001-hosting-api-hf-spaces.md), guía principal en [`docs/despliegue_hf.md`](docs/despliegue_hf.md) y plan B en Azure Container Apps en [`docs/despliegue.md`](docs/despliegue.md).
 
 ## Ejecución local
 
