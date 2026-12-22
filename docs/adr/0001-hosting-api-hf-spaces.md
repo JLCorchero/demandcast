@@ -17,7 +17,8 @@ Restricciones del inventario de suscripciones del autor:
 - **tope duro obligatorio** (prepago o corte automático; las alertas no cuentan);
 - reproducibilidad local a 0 €.
 
-Además, los artefactos derivados de M5 no se publican (`MEMORY.md`: licencia de M5).
+Además, los artefactos derivados de M5 no se publican, por las condiciones de la competición de Kaggle
+(ver «Licencia de M5» en el [README](../../README.md)).
 
 ## Opciones consideradas
 
@@ -82,8 +83,7 @@ imagen base que `docker/api.Dockerfile`. Detalles:
 - Aparecen un secreto nuevo (el token de lectura del repo privado, solo en el Space) y un paso de
   publicación (subir los artefactos al repo privado y el código al Space).
 - `docker/humo.py` sigue valiendo contra el Space (`API_URL=…`).
-- Hay que actualizar la guía de despliegue, el README, `MEMORY.md` §6 y §7 y la URL de respaldo de
-  `frontend/src/lib/api.ts`.
+- Hay que actualizar la guía de despliegue, el README y la URL de respaldo de `frontend/src/lib/api.ts`.
 - «Pagos infraestructuras» solo se actualiza (añadir DemandCast a HF PRO) cuando el usuario confirme el alta.
 
 ## Enmienda (2026-12-22)
