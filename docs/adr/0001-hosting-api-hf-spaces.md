@@ -85,3 +85,13 @@ imagen base que `docker/api.Dockerfile`. Detalles:
 - Hay que actualizar la guía de despliegue, el README, `MEMORY.md` §6 y §7 y la URL de respaldo de
   `frontend/src/lib/api.ts`.
 - «Pagos infraestructuras» solo se actualiza (añadir DemandCast a HF PRO) cuando el usuario confirme el alta.
+
+## Enmienda (2026-12-22)
+
+La decisión se mantiene. Cambian dos datos del texto original, que se conserva como registro:
+- **Sin ping horario a `/health`:** el workflow `uptime.yml` se retiró el 2026-12-20 (`e560ee9`) por prudencia
+  con el uso razonable de Hugging Face. El Space duerme tras 48 h sin visitas y despierta bajo demanda: la
+  primera visita espera el arranque del contenedor y la descarga de los artefactos. También desaparece el
+  aviso automático si `/health` falla.
+- **Objetivo global del portfolio:** pasa de ≤ 20 €/mes a ≤ 40 €/mes. No altera la elección, porque el coste
+  marginal del Space sigue siendo 0 €.
