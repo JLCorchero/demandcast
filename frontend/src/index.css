@@ -32,8 +32,8 @@
 
 /*
  * Cabecera fija: al enfocar o saltar a un ancla, el contenido no debe quedar tapado.
- * Alturas medidas con Chrome headless (cabecera sticky): 129 px (<600), 106,5 px (600-767),
- * 92 px (768-1023), 79 px (1024-1279) y 63 px (>=1280); +8 px de margen en cada tramo.
+ * Alturas máximas medidas con Chrome headless (cabecera sticky): 130,5 px (<600), 98,5 px (600-1023),
+ * 79 px (1024-1279) y 63 px (>=1280). El margen mínimo es de 1,5 px, entre 768 y 1023 px.
  */
 html {
   scroll-padding-top: 8.5rem; /* 136 px */
