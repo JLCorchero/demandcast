@@ -1,10 +1,11 @@
 // Contrato del dashboard (T1b): fallback ↔ JSON del resumen, coste C3 ↔ fixture de Python y formato.
 // Se ejecuta con `node --test --experimental-strip-types` (Node 22+), sin dependencias nuevas:
-// solo `node:test`, `node:assert/strict` y `node:fs`. Sintaxis compatible con Node 22: sin `enum`,
+// solo módulos `node:` y paquetes que el dashboard ya instala. Sintaxis compatible con Node 22: sin `enum`,
 // sin parameter properties y con imports que terminan en `.ts`.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -88,4 +89,33 @@ test("formatDaysSinceLastSale(null) indica que nunca ha vendido", () => {
 
 test("formatDaysSinceLastSale(12) mantiene el texto de siempre", () => {
   assert.equal(formatDaysSinceLastSale(12), "12 días");
+});
+
+// Aviso de arranque: se renderiza el componente real (Node no lee JSX; lo transpila `typescript`).
+function textoDelAviso(elapsedSeconds: number): string {
+  const requerir = createRequire(import.meta.url);
+  const ts = requerir("typescript");
+  const fuente = readFileSync(join(AQUI, "../components/ApiStatusBanner.tsx"), "utf8");
+  const { outputText } = ts.transpileModule(fuente, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  const modulo: { ApiStatusBanner?: unknown } = {};
+  new Function("require", "exports", outputText)(requerir, modulo);
+  const html: string = requerir("react-dom/server").renderToStaticMarkup(
+    requerir("react").createElement(modulo.ApiStatusBanner, {
+      status: "waking",
+      elapsedSeconds,
+      errorMessage: null,
+      onRetry: () => {},
+    }),
+  );
+  return html.replace(/<[^>]*>/g, "");
+}
+
+test("el aviso de arranque describe el hosting actual de la API y conserva el contador", () => {
+  const texto = textoDelAviso(7);
+  assert.doesNotMatch(texto, /Azure/);
+  assert.doesNotMatch(texto, /~\s*\d+\s*s/, "sin duración estimada: no hay medida del Space");
+  assert.match(texto, /Hugging Face duerme tras 48 h sin visitas/);
+  assert.match(texto, /\(7 s\)/);
 });

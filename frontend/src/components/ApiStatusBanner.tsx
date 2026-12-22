@@ -24,9 +24,10 @@ export function ApiStatusBanner({
         <div className="flex items-center gap-3">
           <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-indigo-500" />
           <div>
-            <span className="font-semibold">Despertando la API en Azure…</span>{" "}
+            <span className="font-semibold">Despertando la API…</span>{" "}
             <span className="text-indigo-700/80 dark:text-indigo-300/80">
-              Escala a cero para costar 0 €/mes (arranque en frío ~25 s · {elapsedSeconds} s).
+              El Space de Hugging Face duerme tras 48 h sin visitas y tarda un poco en arrancar{" "}
+              ({elapsedSeconds} s).
               Mientras tanto puedes explorar <strong>Backtesting</strong> y el{" "}
               <strong>Simulador What-If</strong>.
             </span>
