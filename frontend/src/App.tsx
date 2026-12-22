@@ -113,7 +113,7 @@ export default function App() {
 
       {/* Barra superior */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/80">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:flex-nowrap sm:px-6 sm:py-3">
           <div className="flex items-center gap-3">
             <img src="/favicon.svg" alt="" aria-hidden="true" className="h-9 w-9 shrink-0" />
             <div>
@@ -130,7 +130,7 @@ export default function App() {
           </div>
 
           {/* Navegación desktop */}
-          <nav className="hidden items-center gap-1 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-1 md:flex dark:border-slate-800 dark:bg-slate-900">
+          <nav className="hidden items-center gap-1 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-1 lg:flex dark:border-slate-800 dark:bg-slate-900">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
@@ -155,7 +155,7 @@ export default function App() {
 
           {/* Controles derecha */}
           <div className="flex items-center gap-2">
-            <div className="hidden items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] sm:flex dark:border-slate-800">
+            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] dark:border-slate-800">
               <span
                 className={`h-2 w-2 rounded-full ${
                   apiStatus === "ready"
@@ -196,7 +196,7 @@ export default function App() {
         </div>
 
         {/* Navegación móvil */}
-        <div className="flex gap-1 overflow-x-auto border-t border-slate-200/70 px-4 py-2 md:hidden dark:border-slate-800/70">
+        <div className="flex gap-1 overflow-x-auto border-t border-slate-200/70 px-4 py-1 lg:hidden dark:border-slate-800/70">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
