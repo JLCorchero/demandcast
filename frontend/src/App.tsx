@@ -128,7 +128,7 @@ export default function App() {
 
   const dotClass =
     apiStatus === "ready"
-      ? "bg-emerald-500"
+      ? "bg-dc-cyan"
       : apiStatus === "waking"
         ? "animate-pulse bg-dc-indigo"
         : apiStatus === "partial"

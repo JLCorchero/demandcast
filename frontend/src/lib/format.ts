@@ -46,7 +46,7 @@ const MODEL_LABELS: Record<string, string> = {
   moving_average_28: "Media móvil (28d)",
   seasonal_naive_7: "Naive estacional (7d)",
   naive: "Naive",
-  "lightgbm_quantile pedido + CQR": "Pedido τ_c + CQR",
+  "lightgbm_quantile pedido + CQR": "Pedido τ*",
 };
 
 export function modelLabel(key: string): string {

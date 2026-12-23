@@ -1,7 +1,5 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 /* Tokens de la Consola B2B: idénticos a `THEME` en src/lib/theme.ts (verificado por theme.test.ts). */
 @theme {
   --color-dc-bg: #0a0e14;
