@@ -27,12 +27,13 @@ import {
   TOOLTIP_STYLE,
 } from "../lib/format";
 import { useIsDark } from "../lib/useIsDark";
+import type { ApiStatus } from "../lib/connection";
 import type { BacktestSummary, OverviewResponse } from "../types/api";
 
 interface OverviewViewProps {
   overview: OverviewResponse | null;
   summary: BacktestSummary;
-  apiStatus: "waking" | "ready" | "error";
+  apiStatus: ApiStatus;
   onSelectProduct: (itemId: string) => void;
 }
 
@@ -70,7 +71,6 @@ const DEFAULT_CATEGORIES = [
 export function OverviewView({
   overview,
   summary,
-  apiStatus,
   onSelectProduct,
 }: OverviewViewProps) {
   const [catFilter, setCatFilter] = useState<string>("ALL");
@@ -313,7 +313,7 @@ export function OverviewView({
           </div>
         </div>
 
-        {apiStatus !== "ready" && !overview ? (
+        {!overview ? (
           <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
             Esperando conexión con la API para cargar las alertas en vivo de los 3.049 SKUs…
           </div>

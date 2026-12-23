@@ -1,17 +1,25 @@
 import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 
 interface ApiStatusBannerProps {
-  status: "waking" | "ready" | "error";
+  status: "waking" | "ready" | "partial" | "error";
   elapsedSeconds: number;
   errorMessage: string | null;
   onRetry: () => void;
+  missingEndpoints?: string[];
 }
+
+const ENDPOINT_LABELS: Record<string, string> = {
+  summary: "resumen del backtesting",
+  overview: "alertas y categorías",
+  series: "catálogo de productos",
+};
 
 export function ApiStatusBanner({
   status,
   elapsedSeconds,
   errorMessage,
   onRetry,
+  missingEndpoints = [],
 }: ApiStatusBannerProps) {
   if (status === "ready") return null;
 
@@ -20,15 +28,15 @@ export function ApiStatusBanner({
       <div
         role="status"
         aria-live="polite"
-        className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-3 text-sm text-indigo-800 dark:text-indigo-200">
+        className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dc-line bg-dc-surface px-4 py-3 text-sm text-dc-ink"
+      >
         <div className="flex items-center gap-3">
-          <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-indigo-500" />
+          <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-dc-indigo" />
           <div>
             <span className="font-semibold">Despertando la API…</span>{" "}
-            <span className="text-indigo-700/80 dark:text-indigo-300/80">
-              El Space de Hugging Face duerme tras 48 h sin visitas y tarda un poco en arrancar{" "}
-              ({elapsedSeconds} s).
-              Mientras tanto puedes explorar <strong>Backtesting</strong> y el{" "}
+            <span className="text-dc-muted">
+              El Space de Hugging Face duerme tras 48 h sin visitas y tarda un poco en arrancar (
+              {elapsedSeconds} s). Mientras tanto puedes explorar <strong>Backtesting</strong> y el{" "}
               <strong>Simulador What-If</strong>.
             </span>
           </div>
@@ -37,21 +45,53 @@ export function ApiStatusBanner({
     );
   }
 
+  if (status === "partial") {
+    const missingText =
+      missingEndpoints.length > 0
+        ? missingEndpoints.map((ep) => ENDPOINT_LABELS[ep] ?? ep).join(", ")
+        : "algunos datos en vivo";
+    return (
+      <div
+        role="alert"
+        className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dc-control bg-dc-surface px-4 py-3 text-sm text-dc-ink"
+      >
+        <div className="flex items-center gap-3">
+          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-dc-danger" />
+          <div>
+            <span className="font-semibold text-dc-danger">API parcial:</span>{" "}
+            <span className="text-dc-muted">no se pudo cargar {missingText}.</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-dc-accent px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+        >
+          <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       role="alert"
-      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-800 dark:text-rose-200">
+      className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dc-control bg-dc-surface px-4 py-3 text-sm text-dc-ink"
+    >
       <div className="flex items-center gap-3">
-        <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-rose-500" />
+        <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0 text-dc-danger" />
         <div>
-          <span className="font-semibold">API no disponible:</span>{" "}
-          <span>{errorMessage || "No se pudo conectar con el servidor."}</span>
+          <span className="font-semibold text-dc-danger">API no disponible:</span>{" "}
+          <span className="text-dc-muted">
+            {errorMessage || "No se pudo conectar con el servidor."}
+          </span>
         </div>
       </div>
       <button
         type="button"
         onClick={onRetry}
-        className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-rose-500"
+        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-dc-accent px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
       >
         <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
         Reintentar

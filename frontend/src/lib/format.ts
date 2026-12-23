@@ -1,3 +1,5 @@
+import { THEME } from "./theme.ts";
+
 const esNumberCache = new Map<number, Intl.NumberFormat>();
 
 function getFormatter(decimals: number): Intl.NumberFormat {
@@ -49,16 +51,16 @@ export function modelLabel(key: string): string {
 }
 
 export const CATEGORY_COLORS: Record<string, string> = {
-  FOODS: "#6366f1",
-  HOUSEHOLD: "#10b981",
-  HOBBIES: "#f59e0b",
+  FOODS: THEME.indigo,
+  HOUSEHOLD: THEME.cyan,
+  HOBBIES: THEME.neutral,
 };
 
 export const TOOLTIP_STYLE = {
-  backgroundColor: "#0f172a",
-  borderColor: "#1e293b",
-  borderRadius: "12px",
-  color: "#f8fafc",
+  backgroundColor: THEME.raised,
+  borderColor: THEME.line,
+  borderRadius: "8px",
+  color: THEME.ink,
   fontSize: "12px",
 };
 

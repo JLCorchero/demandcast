@@ -10,12 +10,10 @@ interface KpiCardProps {
 }
 
 const BADGE_STYLES: Record<NonNullable<KpiCardProps["badgeTone"]>, string> = {
-  emerald:
-    "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
-  amber: "bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/20",
-  indigo:
-    "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20",
-  slate: "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/20",
+  emerald: "bg-dc-cyan/15 text-dc-cyan-text border-dc-cyan/30",
+  amber: "bg-dc-amber/15 text-dc-amber border-dc-amber/30",
+  indigo: "bg-dc-indigo/15 text-dc-indigo border-dc-indigo/30",
+  slate: "bg-dc-neutral/15 text-dc-neutral border-dc-line",
 };
 
 export function KpiCard({
@@ -27,20 +25,18 @@ export function KpiCard({
   icon,
 }: KpiCardProps) {
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:border-indigo-500/40 dark:border-slate-800 dark:bg-slate-900/70">
+    <div className="rounded-xl border border-dc-line bg-dc-surface p-5 transition hover:border-dc-control">
       <div className="flex items-start justify-between gap-3">
-        <span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
-          {title}
-        </span>
+        <span className="text-xs font-medium text-dc-muted">{title}</span>
         {icon && (
-          <div aria-hidden="true" className="rounded-xl bg-slate-100 p-2 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+          <div aria-hidden="true" className="rounded-lg bg-dc-raised p-2 text-dc-muted">
             {icon}
           </div>
         )}
       </div>
 
-      <div className="mt-3 flex items-baseline gap-2.5">
-        <span className="font-mono text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+      <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
+        <span className="font-display text-2xl font-semibold tracking-tight text-dc-ink tabular-nums">
           {value}
         </span>
         {badge && (
@@ -52,11 +48,7 @@ export function KpiCard({
         )}
       </div>
 
-      {subtitle && (
-        <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-          {subtitle}
-        </p>
-      )}
+      {subtitle && <p className="mt-1.5 text-xs text-dc-muted">{subtitle}</p>}
     </div>
   );
 }
