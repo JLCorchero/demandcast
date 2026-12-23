@@ -110,7 +110,7 @@ Verificación y CI:
 uv run ruff check .
 uv run ruff format --check .
 uv run pytest
-cd frontend && npm run build && node --test --experimental-strip-types src/lib/contrato.test.ts
+cd frontend && npm run lint && npm run build && npm test
 ```
 
 Los tests de contrato comprueban que los tipos del dashboard (`types/api.ts`) coinciden campo a campo y con la misma nulabilidad con los esquemas de la API (`api/esquemas.py`), y que `fallbackSummary.ts` es copia exacta de `resumen_backtesting.json`. La CI de GitHub Actions ejecuta lo mismo en cada push y PR a `main`, en un clon limpio sin datos (los tests marcados `datos_reales` se omiten si no se ha descargado M5).
