@@ -476,7 +476,7 @@ export function OverviewView({
             <span className="text-dc-ink tabular-nums">
               {ratioRange ? `${formatEs(ratioRange.max, 1)}×` : "n/d"}
             </span>{" "}
-            más que el sobrestock según la categoría. Por eso pedir el cuantil τ_c reduce el coste
+            más que el sobrestock según la categoría. Por eso pedir el cuantil τ* reduce el coste
             total en{" "}
             <strong className="font-semibold text-dc-ink tabular-nums">
               {formatEuros(savingInfo.eur)}/ventana (−{formatPct(savingInfo.pct, 1)})
