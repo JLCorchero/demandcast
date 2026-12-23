@@ -225,8 +225,8 @@ function ForestPanel({ title, sense, metric, rows }: ForestPanelProps) {
                   </p>
                   <p className="mt-0.5 text-[11.5px] text-dc-muted tabular-nums">
                     {metric === "eur"
-                      ? `Diferencia ${formatEuros(row.point)} · IC 95 %: [${formatEuros(row.low)}; ${formatEuros(row.high)}]`
-                      : `Diferencia ${formatEs(row.point, 4)} · IC 95 %: [${formatEs(row.low, 4)}; ${formatEs(row.high, 4)}]`}
+                      ? `Diferencia ${formatEuros(row.point)} · IC 95\u00a0%: [${formatEuros(row.low)}; ${formatEuros(row.high)}]`
+                      : `Diferencia ${formatEs(row.point, 4)} · IC 95\u00a0%: [${formatEs(row.low, 4)}; ${formatEs(row.high, 4)}]`}
                   </p>
                 </div>
 
@@ -406,7 +406,7 @@ export function BacktestingView({ summary }: BacktestingViewProps) {
           </span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-dc-muted">
-          WAPE: error total en % de las ventas observadas · MAE: error medio en unidades · RMSE:
+          WAPE: error total entre ventas totales (0,725 = 72,5&nbsp;%) · MAE: error medio en unidades · RMSE:
           error que penaliza más los fallos grandes.
         </p>
 
@@ -492,7 +492,7 @@ export function BacktestingView({ summary }: BacktestingViewProps) {
               id="titulo-costes-ventana"
               className="font-display text-[15px] font-semibold text-dc-ink"
             >
-              Coste por ventana: rotura y sobrestock ({windowLabel})
+              Coste supuesto por ventana: rotura y sobrestock ({windowLabel})
             </h2>
           </div>
 
@@ -717,14 +717,14 @@ export function BacktestingView({ summary }: BacktestingViewProps) {
             id="titulo-forest"
             className="font-display text-[15px] font-semibold text-dc-ink"
           >
-            ¿La mejora es real o fruto del azar?
+            ¿La mejora es clara o puede ser azar?
           </h2>
           <p className="mt-0.5 text-xs leading-relaxed text-dc-muted">
-            El intervalo de confianza (IC 95 %) marca el rango probable de la diferencia. Si no
-            toca el 0, hay señal clara.
+            El intervalo de confianza (IC 95&nbsp;%) marca entre qué valores es probable que esté la
+            diferencia. Si toca el 0, no se puede afirmar que haya mejora.
           </p>
           <p className="mt-0.5 text-[11.5px] text-dc-muted">
-            Calculado con bootstrap pareado de 10.000 repeticiones sobre las series del backtesting.
+            Calculado con 10.000 repeticiones al azar sobre los mismos productos (bootstrap pareado).
           </p>
         </div>
 
@@ -757,7 +757,7 @@ export function BacktestingView({ summary }: BacktestingViewProps) {
         </h2>
         <p className="mt-0.5 text-xs text-dc-muted">
           Porcentajes supuestos y documentados sobre el precio de venta usados para calcular la
-          rotura, el sobrestock y el cuantil óptimo τ*.
+          rotura, el sobrestock y el cuantil τ*.
         </p>
 
         <div className="mt-3 overflow-x-auto">

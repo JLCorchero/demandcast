@@ -423,11 +423,10 @@ export function ProductExplorerView({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-dc-ink">
-            Productos & SHAP
+            Productos
           </h1>
           <p className="mt-0.5 text-sm text-dc-muted">
-            Inspecciona alertas sin ventas recientes o explora todo el catálogo con previsión y
-            explicación bajo demanda.
+            Revisa las alertas o busca cualquier producto para ver su previsión y qué la explica.
           </p>
         </div>
 
@@ -497,8 +496,8 @@ export function ProductExplorerView({
               type="text"
               value={search}
               onChange={(e) => handleSearchChange(e.target.value)}
-              placeholder="Buscar SKU…"
-              aria-label="Buscar SKU"
+              placeholder="Buscar producto…"
+              aria-label="Buscar producto"
               className="min-h-8 w-full rounded-lg border border-dc-control bg-dc-bg py-1 pr-2.5 pl-8 text-[13px] text-dc-ink placeholder:text-dc-muted"
             />
           </div>
@@ -566,8 +565,8 @@ export function ProductExplorerView({
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-dc-control bg-dc-surface px-4 py-12 text-center text-sm text-dc-muted">
           <p className="font-medium text-dc-ink">
             {filter === "alerts"
-              ? "La API no devolvió alertas sin ventas."
-              : "La API devolvió una lista de productos vacía."}
+              ? "No hay productos con alerta."
+              : "No hay productos que mostrar."}
           </p>
           <button
             type="button"
@@ -583,7 +582,7 @@ export function ProductExplorerView({
       {/* Aviso de fallo al cargar previsiones en Alertas (la tabla sigue visible con n/d) */}
       {currentListState === "ready" && filter === "alerts" && batchError && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dc-danger/40 bg-dc-danger/10 px-4 py-2.5 text-xs text-dc-ink">
-          <span>{batchError} Se muestran nombre y días sin venta.</span>
+          <span>{batchError} Se muestran nombre y días sin ventas.</span>
           <button
             type="button"
             onClick={() => void loadAlertBatch()}
@@ -657,19 +656,19 @@ export function ProductExplorerView({
                         Evolución
                       </th>
                       <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
-                        Sin venta
+                        Sin ventas
                       </th>
                       <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
                         <span className="sm:hidden" aria-hidden="true">
                           Prev.
                         </span>
-                        <span className="sr-only sm:not-sr-only">Previsto 28 d</span>
+                        <span className="sr-only sm:not-sr-only">Previsto 28 días</span>
                       </th>
                       <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
                         <span className="md:hidden" aria-hidden="true">
                           Ped.
                         </span>
-                        <span className="sr-only md:not-sr-only">Pedido 28 d</span>
+                        <span className="sr-only md:not-sr-only">Pedido 28 días</span>
                       </th>
                       <th className="py-2 pr-2 pl-1 text-right font-medium sm:pr-3.5 sm:pl-2">
                         <span className="sr-only sm:not-sr-only">Acción</span>
@@ -778,7 +777,7 @@ export function ProductExplorerView({
                         Categoría
                       </th>
                       <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
-                        Sin venta
+                        Sin ventas
                       </th>
                       <th className="hidden px-2 py-2 text-left font-medium md:table-cell">
                         Aviso

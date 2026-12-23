@@ -262,24 +262,24 @@ export function ProductPanel({
               <div className="mt-1.5 flex items-center justify-between text-[11px] text-dc-muted">
                 <span className="inline-flex items-center gap-1.5">
                   <span aria-hidden="true" className="h-1.5 w-3 rounded-full bg-dc-muted" />
-                  Ventas 56 d
+                  Ventas 56 días
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <span aria-hidden="true" className="h-1.5 w-3 rounded-full bg-dc-indigo" />
-                  Previsto 28 d
+                  Previsto 28 días
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div className="rounded-lg border border-dc-line bg-dc-raised px-3 py-2">
-                <span className="block text-[11px] text-dc-muted">Previsto 28 d</span>
+                <span className="block text-[11px] text-dc-muted">Previsto 28 días</span>
                 <span className="mt-0.5 block font-display text-base font-semibold text-dc-ink tabular-nums">
                   {formatUnits(totals.mean)}
                 </span>
               </div>
               <div className="rounded-lg border border-dc-line bg-dc-raised px-3 py-2">
-                <span className="block text-[11px] text-dc-muted">Pedido 28 d</span>
+                <span className="block text-[11px] text-dc-muted">Pedido 28 días</span>
                 <span className="mt-0.5 block font-display text-base font-semibold text-dc-ink tabular-nums">
                   {formatEs(totals.order, 0)} uds
                 </span>

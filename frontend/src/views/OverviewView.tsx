@@ -6,6 +6,7 @@ import {
   formatDaysSinceLastSale,
   formatEs,
   formatEuros,
+  fullDate,
   formatPct,
 } from "../lib/format";
 import {
@@ -205,8 +206,8 @@ export function OverviewView({
           </h1>
           <p className="mt-1 text-[13px] text-dc-muted">
             {overview
-              ? `Tienda CA_1 · Origen ${overview.origin} · Horizonte ${overview.horizon} días`
-              : "Tienda CA_1 · Previsión diaria a 28 días (LightGBM + CQR)"}
+              ? `Tienda CA_1 · Datos hasta el ${fullDate(overview.origin)} · Previsión a ${overview.horizon} días`
+              : "Tienda CA_1 · Previsión diaria a 28 días"}
           </p>
         </div>
 
@@ -238,7 +239,7 @@ export function OverviewView({
                   : "text-dc-muted hover:text-dc-ink"
               }`}
             >
-              DemandCast · Cuantil óptimo
+              Pedido τ*
             </button>
           </div>
           <p className="text-xs text-dc-muted">
@@ -267,7 +268,7 @@ export function OverviewView({
             </p>
             {savingInfo.ciLow !== null && savingInfo.ciHigh !== null && (
               <p className="mt-1 text-[13px] text-dc-muted tabular-nums">
-                IC 95 %: de {formatEs(savingInfo.ciLow, 0)} a {formatEuros(savingInfo.ciHigh)}
+                Intervalo de confianza del 95&nbsp;% (IC&nbsp;95&nbsp;%): de {formatEs(savingInfo.ciLow, 0)} a {formatEuros(savingInfo.ciHigh)}
               </p>
             )}
           </div>
@@ -337,7 +338,8 @@ export function OverviewView({
               {formatEs(directModel?.wape.mean, 3)}
             </span>
             <span className="block text-[12.5px] leading-snug text-dc-muted">
-              WAPE del modelo, media móvil {formatEs(movingAverage?.wape.mean, 3)}
+              WAPE del modelo (error total entre ventas totales); media móvil:{" "}
+              {formatEs(movingAverage?.wape.mean, 3)}
             </span>
           </div>
 
@@ -368,7 +370,7 @@ export function OverviewView({
                 {formatEs(totalWarnings, 0)}
               </span>
               <span className="text-[12.5px] leading-snug text-dc-muted underline decoration-dc-control underline-offset-3 group-hover:text-dc-ink">
-                series sin ventas en 28 días o más
+                productos sin ventas en 28 días o más
               </span>
             </a>
           </div>
@@ -386,10 +388,11 @@ export function OverviewView({
             id="titulo-categorias"
             className="font-display text-[15px] font-semibold tracking-[-0.005em] text-dc-ink"
           >
-            Política de inventario óptima (τ*) por categoría
+            Pedido τ* por categoría
           </h2>
           <p className="mt-0.5 text-[13px] text-dc-muted">
-            Margen de rotura y sobrestock supuestos. Cuantil τ* = margen / (margen + sobrestock).
+            Costes supuestos. El cuantil τ* es la parte de los días que el pedido busca cubrir:
+            margen / (margen + sobrestock).
           </p>
 
           <div className="mt-3 overflow-x-auto">
@@ -402,7 +405,7 @@ export function OverviewView({
                     </span>
                     <span className="sr-only sm:not-sr-only">Categoría</span>
                   </th>
-                  <th className="px-1 py-2 text-right font-medium sm:px-2">SKUs</th>
+                  <th className="px-1 py-2 text-right font-medium sm:px-2">Productos</th>
                   <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
                     <span className="sm:hidden" aria-hidden="true">
                       Margen
@@ -470,14 +473,14 @@ export function OverviewView({
             <strong className="font-semibold text-dc-ink">Hallazgo clave:</strong> la rotura
             cuesta entre{" "}
             <span className="text-dc-ink tabular-nums">
-              {ratioRange ? `${formatEs(ratioRange.min, 1)}×` : "n/d"}
+              {ratioRange ? formatEs(ratioRange.min, 1) : "n/d"}
             </span>{" "}
             y{" "}
             <span className="text-dc-ink tabular-nums">
-              {ratioRange ? `${formatEs(ratioRange.max, 1)}×` : "n/d"}
+              {ratioRange ? formatEs(ratioRange.max, 1) : "n/d"}
             </span>{" "}
-            más que el sobrestock según la categoría. Por eso pedir el cuantil τ* reduce el coste
-            total en{" "}
+            veces lo que el sobrestock, según la categoría. Por eso el Pedido τ* reduce el coste
+            supuesto en{" "}
             <strong className="font-semibold text-dc-ink tabular-nums">
               {formatEuros(savingInfo.eur)}/ventana (−{formatPct(savingInfo.pct, 1)})
             </strong>
@@ -506,8 +509,8 @@ export function OverviewView({
               )}
             </div>
             <p className="mt-0.5 shrink-0 text-[13px] text-dc-muted">
-              El modelo memoriza el nivel histórico por producto y puede sobre-prever tras semanas
-              sin venta.
+              El modelo recuerda lo que vendía cada producto y puede prever de más si lleva semanas
+              sin ventas.
             </p>
 
             <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
@@ -520,8 +523,8 @@ export function OverviewView({
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Buscar SKU…"
-                  aria-label="Buscar SKU"
+                  placeholder="Buscar producto…"
+                  aria-label="Buscar producto"
                   className="min-h-8 w-full rounded-lg border border-dc-control bg-dc-bg py-1 pr-2.5 pl-8 text-[13px] text-dc-ink placeholder:text-dc-muted"
                 />
               </div>
@@ -574,7 +577,7 @@ export function OverviewView({
                         Categoría
                       </th>
                       <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
-                        Sin venta
+                        Sin ventas
                       </th>
                       <th className="py-2 pr-2 pl-1 text-right font-medium sm:pr-3 sm:pl-2">
                         Acción

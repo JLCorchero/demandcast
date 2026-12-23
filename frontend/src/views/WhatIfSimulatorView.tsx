@@ -91,7 +91,7 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
             Simulador What-If
           </h1>
           <p className="mt-0.5 text-sm text-dc-muted">
-            Ajusta cuánto cuesta una rotura y cuánto lo que sobra para ver qué política de pedido
+            Ajusta cuánto cuestan la rotura y el sobrestock para ver qué política de pedido
             sale más barata.
           </p>
         </div>
@@ -111,12 +111,12 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
         <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-dc-indigo" />
         <span>
           <strong>Coste estimado con supuestos:</strong> las previsiones y los pedidos no cambian,
-          solo se recalcula el coste de las políticas ya entrenadas en las ventanas W1–W4 (valores
-          base:{" "}
+          solo se recalcula el coste de las políticas ya probadas en 4 periodos
+          pasados de 28 días (W1–W4). Cuantil τ* de partida:{" "}
           {Object.entries(sweep.assumptions)
             .map(([cat, a]) => `${cat} ${formatEs(a.tau, 3)}`)
             .join(", ")}
-          ).
+          .
         </span>
       </p>
 
@@ -161,10 +161,10 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <label htmlFor="whatif-margin" className="font-medium text-dc-ink">
-                Margen perdido por rotura
+                Coste de la rotura (margen perdido)
               </label>
               <span className="font-semibold text-dc-indigo tabular-nums">
-                {marginPct} % del precio
+                {marginPct}&nbsp;% del precio
               </span>
             </div>
             <input
@@ -174,26 +174,26 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
               max={MARGIN_LIMITS.max}
               step={MARGIN_LIMITS.step}
               value={marginPct}
-              aria-valuetext={`${marginPct} % del precio`}
+              aria-valuetext={`${marginPct}\u00a0% del precio`}
               onChange={(e) => setMarginPct(Number(e.target.value))}
               className="h-7 w-full cursor-pointer accent-dc-indigo"
             />
             <div className="flex justify-between text-[11px] text-dc-muted tabular-nums">
-              <span>{MARGIN_LIMITS.min} %</span>
+              <span>{MARGIN_LIMITS.min}&nbsp;%</span>
               <span>
-                Base {category}: {baseDef.marginPct} %
+                Base {category}: {baseDef.marginPct}&nbsp;%
               </span>
-              <span>{MARGIN_LIMITS.max} %</span>
+              <span>{MARGIN_LIMITS.max}&nbsp;%</span>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <label htmlFor="whatif-overstock" className="font-medium text-dc-ink">
-                Coste de lo que sobra
+                Coste del sobrestock
               </label>
               <span className="font-semibold text-dc-cyan-text tabular-nums">
-                {overstockPct} % del precio
+                {overstockPct}&nbsp;% del precio
               </span>
             </div>
             <input
@@ -203,16 +203,16 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
               max={OVERSTOCK_LIMITS.max}
               step={OVERSTOCK_LIMITS.step}
               value={overstockPct}
-              aria-valuetext={`${overstockPct} % del precio`}
+              aria-valuetext={`${overstockPct}\u00a0% del precio`}
               onChange={(e) => setOverstockPct(Number(e.target.value))}
               className="h-7 w-full cursor-pointer accent-dc-cyan"
             />
             <div className="flex justify-between text-[11px] text-dc-muted tabular-nums">
-              <span>{OVERSTOCK_LIMITS.min} %</span>
+              <span>{OVERSTOCK_LIMITS.min}&nbsp;%</span>
               <span>
-                Base {category}: {baseDef.overstockPct} %
+                Base {category}: {baseDef.overstockPct}&nbsp;%
               </span>
-              <span>{OVERSTOCK_LIMITS.max} %</span>
+              <span>{OVERSTOCK_LIMITS.max}&nbsp;%</span>
             </div>
           </div>
 
@@ -224,9 +224,10 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
             <p className="mt-1.5">
               Un cuantil marca qué parte de los días queda cubierta: pedir el cuantil 0,75 cubre la
               demanda unos 3 de cada 4 días. Cuando una rotura cuesta{" "}
-              <strong className="text-dc-ink tabular-nums">{formatEs(result.ratio, 1)}×</strong> más
-              que lo que sobra, conviene apuntar al{" "}
-              <strong className="text-dc-ink tabular-nums">{formatPct(result.tau * 100, 1)}</strong>.
+              <strong className="text-dc-ink tabular-nums">{formatEs(result.ratio, 1)}</strong> veces
+              lo que el sobrestock, conviene cubrir el{" "}
+              <strong className="text-dc-ink tabular-nums">{formatPct(result.tau * 100, 1)}</strong>{" "}
+              de los días.
             </p>
           </div>
         </section>
@@ -234,7 +235,7 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
           <div className="grid grid-cols-2 gap-3">
             <KpiCard
               compact
-              title="Cuantil óptimo τ*"
+              title="Cuantil τ*"
               value={formatEs(result.tau, 3)}
               badge={`Base: ${formatEs(baseTau, 3)}`}
               badgeTone="indigo"
@@ -244,8 +245,6 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
               compact
               title="Ratio rotura / sobrestock"
               value={`${formatEs(result.ratio, 1)}×`}
-              badge={result.ratio >= 3 ? "Asimetría alta" : "Equilibrado"}
-              badgeTone="slate"
             />
           </div>
         </div>
@@ -278,8 +277,8 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
               </span>
             </div>
             <p className="mt-0.5 text-xs text-dc-muted">
-              Media por ventana de 28 días (W1–W4) con margen {marginPct} % y sobrestock{" "}
-              {overstockPct} %.
+              Media por ventana de 28 días (W1–W4) con margen {marginPct}&nbsp;% y sobrestock{" "}
+              {overstockPct}&nbsp;%.
             </p>
 
             <div className="mt-3 space-y-2.5">
@@ -335,12 +334,12 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
                 Mejor política:{" "}
                 <strong className="text-dc-ink">{policyLabel(result.best.level)}</strong>
                 {result.best.level === null
-                  ? ": con estos supuestos ningún cuantil mejora a pedir la media."
+                  ? ". Con estos supuestos, ningún cuantil sale más barato."
                   : `, ahorra ${formatEuros(result.saving)} por ventana (${formatPct(result.savingPct, 1)}) frente a pedir la media.`}{" "}
                 τ* teórico = <span className="tabular-nums">{formatEs(result.tau, 3)}</span>
                 {result.nearest !== null && (
                   <>
-                    ; nivel entrenado más cercano:{" "}
+                    ; cuantil disponible más cercano:{" "}
                     <span className="tabular-nums">{formatEs(result.nearest, 3)}</span>
                   </>
                 )}
@@ -351,7 +350,7 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
             {result.belowTrained && (
               <p className="mt-2.5 flex items-start gap-2 rounded-lg border border-dc-indigo/30 bg-dc-indigo/10 px-3 py-2 text-xs text-dc-ink">
                 <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-dc-indigo" />
-                <span>No hay cuantil entrenado cerca de τ*; la comparación es aproximada.</span>
+                <span>No hay ningún cuantil disponible cerca de τ*: la comparación es aproximada.</span>
               </p>
             )}
           </section>
@@ -360,12 +359,12 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
 
       {/* Curva de sensibilidad */}
       <section
-        aria-label="Curva de sensibilidad del cuantil óptimo"
+        aria-label="Cómo cambia τ* según lo que cuesta una rotura"
         className="min-w-0 rounded-xl border border-dc-line bg-dc-surface p-4"
       >
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-display text-sm font-semibold text-dc-ink">
-            Curva de sensibilidad · Ratio de coste frente a cuantil τ*
+            Cómo cambia τ* según lo que cuesta una rotura
           </h2>
           <p className="text-xs text-dc-muted tabular-nums">
             Punto índigo: configuración actual ({formatEs(result.ratio, 1)}×). Línea discontinua:
@@ -387,7 +386,7 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
 
         <figure
           className="mt-3 h-60 w-full min-w-0"
-          aria-label="Gráfica de líneas: cuantil óptimo τ* frente al ratio entre rotura y sobrestock, con el punto de la configuración actual y la línea del supuesto base."
+          aria-label="Gráfica de líneas: cuantil τ* frente al ratio entre rotura y sobrestock, con el punto de la configuración actual y la línea del supuesto base."
         >
           <ResponsiveContainer width="100%" height="100%">
             <LineChart
@@ -418,7 +417,7 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
               <Tooltip
                 contentStyle={TOOLTIP_STYLE}
                 labelFormatter={(v) => `Ratio rotura / sobrestock: ${formatEs(Number(v), 1)}×`}
-                formatter={(v) => [`${formatEs(Number(v), 1)} %`, "Cuantil óptimo τ*"]}
+                formatter={(v) => [`${formatEs(Number(v), 1)}\u00a0%`, "Cuantil τ*"]}
               />
               <ReferenceLine
                 x={basePoint.ratio}
@@ -428,7 +427,7 @@ export function WhatIfSimulatorView({ summary }: WhatIfSimulatorViewProps) {
               <Line
                 type="monotone"
                 dataKey="tauPct"
-                name="Cuantil óptimo τ*"
+                name="Cuantil τ*"
                 stroke={THEME.indigo}
                 strokeWidth={2.5}
                 dot={false}

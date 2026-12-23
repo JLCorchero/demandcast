@@ -9,6 +9,7 @@ import {
 import { ApiStatusBanner } from "./components/ApiStatusBanner";
 import { FALLBACK_SUMMARY } from "./data/fallbackSummary";
 import { api, getApiBaseUrl } from "./lib/api";
+import { fullDate } from "./lib/format";
 import {
   createSequence,
   resolveConnection,
@@ -31,7 +32,7 @@ type TabId = "overview" | "explorer" | "simulator" | "backtesting";
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
   { id: "overview", label: "Resumen ejecutivo", icon: LayoutDashboard },
-  { id: "explorer", label: "Productos & SHAP", icon: AlertTriangle },
+  { id: "explorer", label: "Productos", icon: AlertTriangle },
   { id: "simulator", label: "Simulador What-If", icon: Calculator },
   { id: "backtesting", label: "Backtesting W1–W4", icon: BarChart3 },
 ];
@@ -192,7 +193,7 @@ export default function App() {
           <p className="font-medium text-dc-ink">Tienda CA_1</p>
           <p>M5, datos públicos de Walmart</p>
           {overview?.origin && (
-            <p className="mt-1 font-mono text-[11px] tabular-nums">Origen: {overview.origin}</p>
+            <p className="mt-1 tabular-nums">Datos hasta el {fullDate(overview.origin)}</p>
           )}
         </div>
       </aside>
@@ -223,7 +224,9 @@ export default function App() {
                 rel="noreferrer"
                 className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-dc-control bg-dc-surface px-2.5 py-1 text-xs font-medium whitespace-nowrap text-dc-ink transition hover:bg-dc-raised"
               >
-                <span className="hidden sm:inline">API </span>Docs
+                <span>
+                  <span className="hidden sm:inline">Documentación de la </span>API
+                </span>
                 <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
               </a>
             </div>
@@ -309,7 +312,7 @@ export default function App() {
         </main>
 
         <footer className="mt-8 border-t border-dc-line py-5 text-center text-xs text-dc-muted">
-          DemandCast · DuckDB + LightGBM + CQR + TreeSHAP + FastAPI + React/Tailwind
+          Previsión de ventas y pedidos con datos públicos de Walmart (M5) · LightGBM · FastAPI · React
         </footer>
       </div>
     </div>

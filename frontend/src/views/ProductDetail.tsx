@@ -48,8 +48,8 @@ import { THEME } from "../lib/theme";
 import type { ExplainResponse, ForecastSeriesItem } from "../types/api";
 
 export const FEATURED_SKUS = [
-  { id: "FOODS_3_090", label: "FOODS_3_090 (Top ventas)" },
-  { id: "FOODS_3_524", label: "FOODS_3_524 (Alerta 52d)" },
+  { id: "FOODS_3_090", label: "FOODS_3_090 (el más vendido)" },
+  { id: "FOODS_3_524", label: "FOODS_3_524 (52 días sin ventas)" },
   { id: "HOUSEHOLD_1_001", label: "HOUSEHOLD_1_001" },
   { id: "HOBBIES_1_001", label: "HOBBIES_1_001" },
 ];
@@ -266,7 +266,7 @@ export function ProductDetail({
   const safetyBufferPct = totalMean >= 1 ? ((totalOrder - totalMean) / totalMean) * 100 : null;
   const orderBadge =
     safetyBufferPct !== null && safetyBufferPct >= 0
-      ? `+${formatEs(safetyBufferPct, 0)} % sobre lo previsto`
+      ? `+${formatEs(safetyBufferPct, 0)}\u00a0% sobre lo previsto`
       : undefined;
 
   const domainSpan = shapScale.domain[1] - shapScale.domain[0] || 1;
@@ -385,23 +385,23 @@ export function ProductDetail({
             />
             <KpiCard
               compact
-              title="Cuantil de pedido τ*"
+              title="Cuantil τ*"
               value={formatEs(forecastSeries.tau, 3)}
               badge={forecastSeries.cat_id}
               badgeTone="indigo"
-              subtitle="Equilibra el coste supuesto de rotura y sobrestock."
+              subtitle="Parte de los días que el pedido busca cubrir, según los costes supuestos."
               icon={<Target aria-hidden="true" className="h-4 w-4" />}
             />
             <KpiCard
               compact
-              title="Sin venta"
+              title="Sin ventas"
               value={formatDaysSinceLastSale(forecastSeries.days_since_last_sale)}
               badge={
                 forecastSeries.days_since_last_sale === null
                   ? "Sin ventas"
                   : forecastSeries.warning
-                    ? "Alerta ≥ 28 d"
-                    : "Activa"
+                    ? "Alerta"
+                    : "Sin alerta"
               }
               badgeTone={
                 forecastSeries.days_since_last_sale === null
@@ -428,7 +428,7 @@ export function ProductDetail({
                 </h2>
                 <p className="mt-0.5 text-xs text-dc-muted">
                   Ventas recientes, previsión media, banda del {formatPct(intervalLevel * 100, 0)} y
-                  pedido diario recomendado. La línea «Origen» marca el último día con datos.
+                  pedido diario recomendado. La línea «Último dato» marca el último día con datos.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -531,7 +531,7 @@ export function ProductDetail({
                       stroke={THEME.neutral}
                       strokeDasharray="4 4"
                       label={{
-                        value: "Origen",
+                        value: "Último dato",
                         position: "top",
                         offset: 8,
                         fill: THEME.ink,
@@ -617,7 +617,7 @@ export function ProductDetail({
                 Qué pesa en esta previsión
               </h2>
               <p className="mt-0.5 max-w-[70ch] text-xs leading-relaxed text-dc-muted">
-                TreeSHAP estima cuánto multiplica cada variable la previsión: ×2 la duplica y ×0,5
+                SHAP estima cuánto multiplica cada variable la previsión: ×2 la duplica y ×0,5
                 la reduce a la mitad. Punto de partida:{" "}
                 <span className="font-medium text-dc-ink tabular-nums">
                   {formatUnits(Math.exp(explanation.base_value))}/día
