@@ -159,7 +159,7 @@ test("CA12: summaryView devuelve las 10 mayores de 26 con total 26 sin mutar la 
   assert.equal(view.rows[1].feature, "event_type_1");
   assert.equal(view.rows[1].phi, 2.5);
   assert.equal(view.rows[9].feature, "price_rel_max");
-  assert.equal(view.rows[9].phi, 1.7);
+  assert.equal(view.rows[9].phi, 17 * 0.1);
   assert.deepStrictEqual(explanation, snapshot);
 });
 
@@ -223,7 +223,7 @@ test("CA12: dailyView devuelve las 10 mayores de 26 con total 26 sin mutar la re
   assert.equal(view.rows[1].feature, "event_type_1");
   assert.equal(view.rows[1].phi, 2.5);
   assert.equal(view.rows[9].feature, "price_rel_max");
-  assert.equal(view.rows[9].phi, 1.7);
+  assert.equal(view.rows[9].phi, 17 * 0.1);
   assert.deepStrictEqual(explanation, snapshot);
 });
 

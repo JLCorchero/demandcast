@@ -7,6 +7,7 @@ import {
   formatEs,
 } from "../lib/format";
 import { forecastTotals, sparklineMax } from "../lib/productList";
+import { formatFactor, formatUnits } from "../lib/shapView";
 import { THEME } from "../lib/theme";
 import type {
   ExplainResponse,
@@ -76,7 +77,7 @@ export function MiniSparkline({
       height={height}
       viewBox={`0 0 ${width} ${height}`}
       role="img"
-      aria-label={`Evolución de ${series.item_id}: ${history.length} días de ventas y ${forecast.length} días previstos (${formatEs(totals.mean, 1)} uds)`}
+      aria-label={`Evolución de ${series.item_id}: ${history.length} días de ventas y ${forecast.length} días previstos (${formatUnits(totals.mean)})`}
       className={`block shrink-0 overflow-visible ${className}`}
     >
       {originX !== null && (
@@ -274,7 +275,7 @@ export function ProductPanel({
               <div className="rounded-lg border border-dc-line bg-dc-raised px-3 py-2">
                 <span className="block text-[11px] text-dc-muted">Previsto 28 d</span>
                 <span className="mt-0.5 block font-display text-base font-semibold text-dc-ink tabular-nums">
-                  {formatEs(totals.mean, 1)} uds
+                  {formatUnits(totals.mean)}
                 </span>
               </div>
               <div className="rounded-lg border border-dc-line bg-dc-raised px-3 py-2">
@@ -322,8 +323,8 @@ export function ProductPanel({
         {explanation && topShap.length > 0 && (
           <ul className="mt-2.5 space-y-2.5">
             {topShap.map((row) => {
-              const formattedFactor = formatEs(row.factor, 2);
-              const isNeutral = formattedFactor === "1,00";
+              const formattedFactor = formatFactor(row.factor);
+              const isNeutral = formattedFactor === "×1,00";
               const isUp = !isNeutral && row.mean_shap > 0;
               const barPct = Math.max(4, (Math.abs(row.mean_shap) / maxAbsShap) * 100);
               const directionLabel = isNeutral ? "Neutro" : isUp ? "Sube" : "Baja";
@@ -344,7 +345,7 @@ export function ProductPanel({
                       {featureLabel(row.feature)}
                     </span>
                     <span className={`shrink-0 font-medium tabular-nums ${textTone}`}>
-                      {directionLabel} ×{formattedFactor}
+                      {directionLabel} {formattedFactor}
                     </span>
                   </div>
                   <div

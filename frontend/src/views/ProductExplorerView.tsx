@@ -26,6 +26,7 @@ import {
 } from "../lib/productList";
 import type { ListFilter } from "../lib/productList";
 import type { CachedSeries } from "../lib/seriesCache";
+import { formatUnits } from "../lib/shapView";
 import { THEME } from "../lib/theme";
 import type {
   ExplainResponse,
@@ -646,10 +647,10 @@ export function ProductExplorerView({
 
             <div className="overflow-x-auto">
               {filter === "alerts" ? (
-                <table className="w-full border-collapse text-[12px] sm:text-[13px]">
+                <table className="w-full border-collapse text-[11px] sm:text-[13px]">
                   <thead className="bg-dc-raised text-[11px] text-dc-muted sm:text-[12px]">
                     <tr className="border-b border-dc-line">
-                      <th className="py-2 pr-1 pl-2.5 text-left font-medium sm:pr-2 sm:pl-3.5">
+                      <th className="py-2 pr-1 pl-2 text-left font-medium sm:pr-2 sm:pl-3.5">
                         Producto
                       </th>
                       <th className="hidden px-2 py-2 text-left font-medium sm:table-cell">
@@ -666,11 +667,11 @@ export function ProductExplorerView({
                       </th>
                       <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
                         <span className="md:hidden" aria-hidden="true">
-                          Pedido
+                          Ped.
                         </span>
                         <span className="sr-only md:not-sr-only">Pedido 28 d</span>
                       </th>
-                      <th className="py-2 pr-2.5 pl-1 text-right font-medium sm:pr-3.5 sm:pl-2">
+                      <th className="py-2 pr-2 pl-1 text-right font-medium sm:pr-3.5 sm:pl-2">
                         <span className="sr-only sm:not-sr-only">Acción</span>
                       </th>
                     </tr>
@@ -681,14 +682,24 @@ export function ProductExplorerView({
                       const totals = cached ? forecastTotals(cached.series) : null;
                       const isExpanded = panelItem?.id === item.id;
                       const catColor = CATEGORY_COLORS[item.cat_id] || THEME.indigo;
+                      const daysText = formatDaysSinceLastSale(item.days_since_last_sale);
+                      const daysCompact =
+                        item.days_since_last_sale === null
+                          ? "Nunca"
+                          : `${item.days_since_last_sale} d`;
+                      const prevLabel = totals
+                        ? formatUnits(totals.mean).replace(/ uds$/, "")
+                        : batchLoading
+                          ? "…"
+                          : "n/d";
                       return (
                         <tr
                           key={item.id}
                           className={isExpanded ? "bg-dc-raised" : "hover:bg-dc-raised/60"}
                         >
-                          <td className="py-2 pr-1 pl-2.5 font-medium whitespace-nowrap text-dc-ink tabular-nums sm:pr-2 sm:pl-3.5">
-                            <span className="block">{item.item_id}</span>
-                            <span className="mt-0.5 flex items-center gap-1 text-[11px] font-normal text-dc-muted">
+                          <td className="py-2 pr-1 pl-2 font-medium text-dc-ink tabular-nums sm:whitespace-nowrap sm:pr-2 sm:pl-3.5">
+                            <span className="block break-all sm:break-normal">{item.item_id}</span>
+                            <span className="mt-0.5 flex items-center gap-1 text-[10px] font-normal text-dc-muted sm:text-[11px]">
                               <span
                                 aria-hidden="true"
                                 className="h-1.5 w-1.5 shrink-0 rounded-[2px]"
@@ -707,15 +718,18 @@ export function ProductExplorerView({
                             )}
                           </td>
                           <td className="px-1 py-2 text-right font-medium whitespace-nowrap text-dc-amber tabular-nums sm:px-2">
-                            {formatDaysSinceLastSale(item.days_since_last_sale)}
+                            <span className="sm:hidden" aria-hidden="true">
+                              {daysCompact}
+                            </span>
+                            <span className="sr-only sm:not-sr-only">{daysText}</span>
                           </td>
                           <td className="px-1 py-2 text-right whitespace-nowrap text-dc-ink tabular-nums sm:px-2">
-                            {totals ? formatEs(totals.mean, 1) : batchLoading ? "…" : "n/d"}
+                            {prevLabel}
                           </td>
                           <td className="px-1 py-2 text-right font-medium whitespace-nowrap text-dc-ink tabular-nums sm:px-2">
                             {totals ? formatEs(totals.order, 0) : batchLoading ? "…" : "n/d"}
                           </td>
-                          <td className="py-2 pr-2.5 pl-1 text-right whitespace-nowrap sm:pr-3.5 sm:pl-2">
+                          <td className="py-2 pr-2 pl-1 text-right whitespace-nowrap sm:pr-3.5 sm:pl-2">
                             <button
                               ref={(el) => {
                                 if (el) {

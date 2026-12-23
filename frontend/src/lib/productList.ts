@@ -82,6 +82,36 @@ export function sparklineMax(series: ForecastSeriesItem): number {
   return Math.max(1, maxVal);
 }
 
+/**
+ * Calcula un eje Y con tope >= max (mínimo 1) y marcas equidistantes en pasos 1, 2 o 5 × 10^n.
+ * Evita residuos de coma flotante en las marcas y nunca devuelve más de maxTicks.
+ */
+export function niceAxis(max: number, maxTicks = 5): { max: number; ticks: number[] } {
+  const safeMax = Number.isFinite(max) ? Math.max(1, max) : 1;
+  const safeMaxTicks = Math.max(2, Math.trunc(maxTicks));
+  const maxIntervals = safeMaxTicks - 1;
+  const roughStep = safeMax / maxIntervals;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughStep)));
+
+  const candidates = [1, 2, 5, 10].map((mult) => mult * magnitude);
+  let step = candidates[candidates.length - 1];
+  for (const candidate of candidates) {
+    if (Math.ceil(safeMax / candidate - 1e-12) <= maxIntervals) {
+      step = candidate;
+      break;
+    }
+  }
+
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-12));
+  const clean = (value: number): number =>
+    decimals === 0 ? Math.round(value) : Number(value.toFixed(decimals));
+
+  const cleanStep = clean(step);
+  const intervals = Math.max(1, Math.ceil(safeMax / cleanStep - 1e-12));
+  const ticks = Array.from({ length: intervals + 1 }, (_, i) => clean(i * cleanStep));
+  return { max: ticks[ticks.length - 1], ticks };
+}
+
 export type ListState = "waking" | "error" | "empty" | "ready";
 
 export function listState(status: ApiStatus, items: SeriesListItem[] | null): ListState {
