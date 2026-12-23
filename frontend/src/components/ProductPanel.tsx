@@ -144,6 +144,8 @@ export function ProductPanel({
 }: ProductPanelProps) {
   const panelRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const forecastTitleRef = useRef<HTMLHeadingElement>(null);
+  const shapTitleRef = useRef<HTMLHeadingElement>(null);
 
   // Al abrir el panel o cambiar de producto, el foco pasa al título (no modal).
   // Por debajo de 1280 px el panel va encima de la tabla: se desplaza para verse desde su título.
@@ -228,9 +230,23 @@ export function ProductPanel({
         </div>
       )}
 
+      {/* Estado de la carga para lectores de pantalla (los errores van con role="alert") */}
+      <p role="status" className="sr-only">
+        {forecastLoading || explainLoading
+          ? "Cargando previsión y explicación…"
+          : forecast && explanation
+            ? "Previsión y explicación cargadas."
+            : ""}
+      </p>
+
       {/* Bloque de previsión */}
       <section aria-labelledby="panel-prevision-titulo" className="mt-4 border-t border-dc-line pt-3.5">
-        <h3 id="panel-prevision-titulo" className="text-xs font-medium text-dc-muted">
+        <h3
+          id="panel-prevision-titulo"
+          ref={forecastTitleRef}
+          tabIndex={-1}
+          className="text-xs font-medium text-dc-muted focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dc-indigo"
+        >
           Previsión a 28 días
         </h3>
 
@@ -242,11 +258,17 @@ export function ProductPanel({
         )}
 
         {forecastError && !forecast && (
-          <div className="mt-2.5 rounded-lg border border-dc-danger/40 bg-dc-danger/10 p-3 text-xs text-dc-ink">
+          <div
+            role="alert"
+            className="mt-2.5 rounded-lg border border-dc-danger/40 bg-dc-danger/10 p-3 text-xs text-dc-ink"
+          >
             <p>{forecastError}</p>
             <button
               type="button"
-              onClick={onRetryForecast}
+              onClick={() => {
+                forecastTitleRef.current?.focus({ preventScroll: true });
+                onRetryForecast();
+              }}
               className="mt-2 inline-flex min-h-7 items-center gap-1.5 rounded-md border border-dc-control bg-dc-raised px-2.5 py-1 text-xs font-medium text-dc-ink transition hover:border-dc-indigo"
             >
               <RefreshCw aria-hidden="true" className="h-3 w-3" />
@@ -291,7 +313,12 @@ export function ProductPanel({
 
       {/* Bloque SHAP */}
       <section aria-labelledby="panel-shap-titulo" className="mt-4 border-t border-dc-line pt-3.5">
-        <h3 id="panel-shap-titulo" className="text-xs font-medium text-dc-muted">
+        <h3
+          id="panel-shap-titulo"
+          ref={shapTitleRef}
+          tabIndex={-1}
+          className="text-xs font-medium text-dc-muted focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dc-indigo"
+        >
           Qué pesa en esta previsión
         </h3>
         <p className="mt-0.5 text-[11px] leading-relaxed text-dc-muted">
@@ -307,11 +334,17 @@ export function ProductPanel({
         )}
 
         {explainError && !explanation && (
-          <div className="mt-2.5 rounded-lg border border-dc-danger/40 bg-dc-danger/10 p-3 text-xs text-dc-ink">
+          <div
+            role="alert"
+            className="mt-2.5 rounded-lg border border-dc-danger/40 bg-dc-danger/10 p-3 text-xs text-dc-ink"
+          >
             <p>{explainError}</p>
             <button
               type="button"
-              onClick={onRetryExplain}
+              onClick={() => {
+                shapTitleRef.current?.focus({ preventScroll: true });
+                onRetryExplain();
+              }}
               className="mt-2 inline-flex min-h-7 items-center gap-1.5 rounded-md border border-dc-control bg-dc-raised px-2.5 py-1 text-xs font-medium text-dc-ink transition hover:border-dc-indigo"
             >
               <RefreshCw aria-hidden="true" className="h-3 w-3" />

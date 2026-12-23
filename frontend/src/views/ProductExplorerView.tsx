@@ -17,6 +17,7 @@ import {
   formatEs,
 } from "../lib/format";
 import {
+  featuredLabel,
   PAGE_SIZE,
   filterProducts,
   forecastTotals,
@@ -33,7 +34,7 @@ import type {
   OverviewResponse,
   SeriesListItem,
 } from "../types/api";
-import { FEATURED_SKUS, ProductDetail } from "./ProductDetail";
+import { FEATURED_IDS, ProductDetail } from "./ProductDetail";
 
 export interface JumpRequest {
   id: string;
@@ -102,6 +103,7 @@ export function ProductExplorerView({
     panelItemIdRef.current = panelItem?.id ?? null;
   }, [panelItem]);
 
+  const listRef = useRef<HTMLElement>(null);
   const batchSeqRef = useRef(createSequence());
   const panelForecastSeqRef = useRef(createSequence());
   const panelExplainSeqRef = useRef(createSequence());
@@ -403,7 +405,9 @@ export function ProductExplorerView({
         productId={detailTarget.id}
         itemLabel={detailTarget.itemId}
         alertIds={alertIds}
+        alerts={alertsSorted}
         apiReady={apiReady}
+        apiDown={apiStatus === "error"}
         onSelectQuickSku={handleSelectQuickSkuInDetail}
         onBack={handleBackFromDetail}
       />
@@ -432,21 +436,21 @@ export function ProductExplorerView({
 
         {/* Accesos rápidos (CA7): abren directamente el detalle */}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Accesos rápidos a detalle">
-          {FEATURED_SKUS.map((sku) => (
+          {FEATURED_IDS.map((id) => (
             <button
-              key={sku.id}
+              key={id}
               ref={(el) => {
                 if (el) {
-                  quickSkuButtonRefs.current.set(sku.id, el);
+                  quickSkuButtonRefs.current.set(id, el);
                 } else {
-                  quickSkuButtonRefs.current.delete(sku.id);
+                  quickSkuButtonRefs.current.delete(id);
                 }
               }}
               type="button"
-              onClick={() => handleOpenQuickSkuFromList(sku.id)}
+              onClick={() => handleOpenQuickSkuFromList(id)}
               className="min-h-8 rounded-lg border border-dc-control bg-dc-surface px-2.5 py-1 text-xs font-medium text-dc-ink transition hover:bg-dc-raised"
             >
-              {sku.label}
+              {featuredLabel(id, alertsSorted)}
             </button>
           ))}
         </div>
@@ -581,11 +585,17 @@ export function ProductExplorerView({
 
       {/* Aviso de fallo al cargar previsiones en Alertas (la tabla sigue visible con n/d) */}
       {currentListState === "ready" && filter === "alerts" && batchError && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dc-danger/40 bg-dc-danger/10 px-4 py-2.5 text-xs text-dc-ink">
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dc-danger/40 bg-dc-danger/10 px-4 py-2.5 text-xs text-dc-ink"
+        >
           <span>{batchError} Se muestran nombre y días sin ventas.</span>
           <button
             type="button"
-            onClick={() => void loadAlertBatch()}
+            onClick={() => {
+              listRef.current?.focus({ preventScroll: true });
+              void loadAlertBatch();
+            }}
             className="inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md border border-dc-control bg-dc-raised px-2.5 py-1 text-xs font-medium text-dc-ink transition hover:border-dc-indigo"
           >
             <RefreshCw aria-hidden="true" className="h-3 w-3" />
@@ -625,11 +635,13 @@ export function ProductExplorerView({
 
           {/* Tabla */}
           <section
+            ref={listRef}
+            tabIndex={-1}
             aria-label={filter === "alerts" ? "Lista de alertas sin ventas" : "Todos los productos"}
-            className="min-w-0 overflow-hidden rounded-xl border border-dc-line bg-dc-surface xl:order-1"
+            className="min-w-0 overflow-hidden rounded-xl border border-dc-line bg-dc-surface focus:outline-none xl:order-1"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dc-line px-3.5 py-2.5 text-xs text-dc-muted">
-              <span className="tabular-nums">
+              <span role="status" className="tabular-nums">
                 {filter === "alerts"
                   ? `${formatEs(filteredItems.length, 0)} de ${formatEs(activeItems?.length ?? 0, 0)} alertas`
                   : filteredItems.length === 0

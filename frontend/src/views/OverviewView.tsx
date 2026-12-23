@@ -503,7 +503,7 @@ export function OverviewView({
                 Alertas sin ventas (≥ 28 días)
               </h2>
               {overview && (
-                <span className="text-xs text-dc-muted tabular-nums">
+                <span role="status" className="text-xs text-dc-muted tabular-nums">
                   {formatEs(filteredWarnings.length, 0)} de {formatEs(allWarnings.length, 0)}
                 </span>
               )}

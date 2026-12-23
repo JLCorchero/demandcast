@@ -7,6 +7,7 @@ import { test } from "node:test";
 import type { ForecastSeriesItem, SeriesListItem } from "../types/api.ts";
 import {
   PAGE_SIZE,
+  featuredLabel,
   filterProducts,
   forecastTotals,
   listState,
@@ -184,4 +185,15 @@ test("CA1: listState prioriza los datos recibidos sobre el estado global de cone
   assert.equal(listState("error", []), "empty");
   assert.equal(listState("partial", [SAMPLE_ITEMS[0]]), "ready");
   assert.equal(listState("waking", [SAMPLE_ITEMS[0]]), "ready");
+});
+
+// --- featuredLabel ---
+
+test("Auditoría: featuredLabel toma los días sin ventas de las alertas y nunca los inventa", () => {
+  assert.equal(featuredLabel("FOODS_3_524", SAMPLE_ITEMS), "FOODS_3_524 (52 días sin ventas)");
+  assert.equal(featuredLabel("HOBBIES_1_210", SAMPLE_ITEMS), "HOBBIES_1_210 (836 días sin ventas)");
+  assert.equal(featuredLabel("HOUSEHOLD_1_001", SAMPLE_ITEMS), "HOUSEHOLD_1_001");
+  assert.equal(featuredLabel("FOODS_3_524", null), "FOODS_3_524");
+  assert.equal(featuredLabel("FOODS_3_524", []), "FOODS_3_524");
+  assert.equal(featuredLabel("FOODS_3_090", SAMPLE_ITEMS), "FOODS_3_090 (el más vendido)");
 });

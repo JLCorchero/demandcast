@@ -120,3 +120,13 @@ export function listState(status: ApiStatus, items: SeriesListItem[] | null): Li
   }
   return status === "waking" ? "waking" : "error";
 }
+
+/** Más vendido de CA_1 en todo el histórico (d_1..d_1941, datos cerrados). */
+const TOP_SELLER_ID = "FOODS_3_090";
+
+/** Etiqueta de un acceso rápido; los días sin ventas salen siempre de las alertas de la API. */
+export function featuredLabel(itemId: string, alerts: SeriesListItem[] | null): string {
+  if (itemId === TOP_SELLER_ID) return `${itemId} (el más vendido)`;
+  const days = alerts?.find((item) => item.item_id === itemId)?.days_since_last_sale;
+  return typeof days === "number" ? `${itemId} (${days} días sin ventas)` : itemId;
+}

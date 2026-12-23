@@ -347,6 +347,10 @@ export function BacktestingView({ summary }: BacktestingViewProps) {
     [summary]
   );
 
+  // Ejemplo de lectura del WAPE con el mejor modelo de la ventana elegida.
+  const bestWape = sortedModels[0]?.wape[selectedWindow];
+  const wapeExample = `${formatEs(bestWape, 3)} = ${formatPct(bestWape === undefined ? null : bestWape * 100, 1)}`;
+
   const windowLabel =
     selectedWindow === "mean" ? "Media de las 4 ventanas" : `Ventana ${selectedWindow}`;
 
@@ -406,7 +410,7 @@ export function BacktestingView({ summary }: BacktestingViewProps) {
           </span>
         </div>
         <p className="mt-1 text-xs leading-relaxed text-dc-muted">
-          WAPE: error total entre ventas totales (0,725 = 72,5&nbsp;%) · MAE: error medio en unidades · RMSE:
+          WAPE: error total entre ventas totales ({wapeExample}) · MAE: error medio en unidades · RMSE:
           error que penaliza más los fallos grandes.
         </p>
 

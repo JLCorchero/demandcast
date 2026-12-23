@@ -44,21 +44,19 @@ import {
   formatUnits,
   summaryView,
 } from "../lib/shapView";
+import { featuredLabel } from "../lib/productList";
 import { THEME } from "../lib/theme";
-import type { ExplainResponse, ForecastSeriesItem } from "../types/api";
+import type { ExplainResponse, ForecastSeriesItem, SeriesListItem } from "../types/api";
 
-export const FEATURED_SKUS = [
-  { id: "FOODS_3_090", label: "FOODS_3_090 (el más vendido)" },
-  { id: "FOODS_3_524", label: "FOODS_3_524 (52 días sin ventas)" },
-  { id: "HOUSEHOLD_1_001", label: "HOUSEHOLD_1_001" },
-  { id: "HOBBIES_1_001", label: "HOBBIES_1_001" },
-];
+export const FEATURED_IDS = ["FOODS_3_090", "FOODS_3_524", "HOUSEHOLD_1_001", "HOBBIES_1_001"];
 
 interface ProductDetailProps {
   productId: string;
   itemLabel: string;
   alertIds: string[];
+  alerts: SeriesListItem[] | null;
   apiReady: boolean;
+  apiDown: boolean;
   onSelectQuickSku: (itemId: string) => void;
   onBack: () => void;
 }
@@ -83,7 +81,9 @@ export function ProductDetail({
   productId,
   itemLabel,
   alertIds,
+  alerts,
   apiReady,
+  apiDown,
   onSelectQuickSku,
   onBack,
 }: ProductDetailProps) {
@@ -105,6 +105,7 @@ export function ProductDetail({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const explainRef = useRef<HTMLDivElement>(null);
   const forecastSeqRef = useRef(createSequence());
   const explainSeqRef = useRef(createSequence());
 
@@ -299,13 +300,13 @@ export function ProductDetail({
 
         {/* Accesos rápidos */}
         <div className="flex flex-wrap gap-2" role="group" aria-label="Accesos rápidos a detalle">
-          {FEATURED_SKUS.map((sku) => {
-            const isActive = itemLabel === sku.id;
+          {FEATURED_IDS.map((id) => {
+            const isActive = itemLabel === id;
             return (
               <button
-                key={sku.id}
+                key={id}
                 type="button"
-                onClick={() => onSelectQuickSku(sku.id)}
+                onClick={() => onSelectQuickSku(id)}
                 aria-pressed={isActive}
                 className={`min-h-8 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
                   isActive
@@ -313,16 +314,27 @@ export function ProductDetail({
                     : "border-dc-control bg-dc-surface text-dc-muted hover:text-dc-ink"
                 }`}
               >
-                {sku.label}
+                {featuredLabel(id, alerts)}
               </button>
             );
           })}
         </div>
       </div>
 
+      {/* Estado de la carga para lectores de pantalla (los errores van con role="alert") */}
+      <p role="status" className="sr-only">
+        {forecastLoading || explainLoading
+          ? "Cargando previsión y explicación…"
+          : forecastSeries && explanation
+            ? "Previsión y explicación cargadas."
+            : ""}
+      </p>
+
       {!apiReady && (
         <div className="rounded-xl border border-dashed border-dc-control bg-dc-surface p-8 text-center text-sm text-dc-muted">
-          Esperando a que despierte la API para calcular la previsión y la explicación de variables…
+          {apiDown
+            ? "No hay conexión con la API. Pulsa «Reintentar» en el aviso de arriba para cargar la previsión."
+            : "Esperando a que despierte la API para calcular la previsión y la explicación de variables…"}
         </div>
       )}
 
@@ -334,7 +346,10 @@ export function ProductDetail({
           <p>{forecastError}</p>
           <button
             type="button"
-            onClick={() => void loadForecast()}
+            onClick={() => {
+              titleRef.current?.focus();
+              void loadForecast();
+            }}
             className="mt-3 inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-dc-control bg-dc-raised px-3 py-1 text-xs font-medium text-dc-ink transition hover:border-dc-indigo"
           >
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
@@ -428,7 +443,8 @@ export function ProductDetail({
                 </h2>
                 <p className="mt-0.5 text-xs text-dc-muted">
                   Ventas recientes, previsión media, banda del {formatPct(intervalLevel * 100, 0)} y
-                  pedido diario recomendado. La línea «Último dato» marca el último día con datos.
+                  pedido diario recomendado.
+                  {showHistory && " La línea «Último dato» marca el último día con datos."}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -442,7 +458,7 @@ export function ProductDetail({
                       : "border-dc-control bg-dc-surface text-dc-muted hover:text-dc-ink"
                   }`}
                 >
-                  Historia 56 días
+                  Ventas 56 días
                 </button>
                 <button
                   type="button"
@@ -483,7 +499,7 @@ export function ProductDetail({
 
             <figure
               className="mt-3 h-64 sm:h-72"
-              aria-label="Gráfica temporal: ventas reales en gris, previsión media en índigo, banda del 80 % en índigo tenue y pedido diario en cian."
+              aria-label={`Gráfica temporal: ventas reales en gris, previsión media en índigo, banda del ${formatPct(intervalLevel * 100, 0)} en índigo tenue y pedido diario en cian.`}
             >
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart
@@ -583,6 +599,13 @@ export function ProductDetail({
       )}
 
       {/* Explicabilidad SHAP (estado independiente de /forecast) */}
+      <div
+        ref={explainRef}
+        tabIndex={-1}
+        role="group"
+        aria-label="Explicación de la previsión"
+        className="focus:outline-none"
+      >
       {apiReady && explainLoading && !explanation && (
         <div className="flex items-center justify-center gap-3 rounded-xl border border-dc-line bg-dc-surface p-6 text-sm text-dc-muted">
           <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin text-dc-indigo" />
@@ -599,7 +622,10 @@ export function ProductDetail({
           <p>{explainError}</p>
           <button
             type="button"
-            onClick={() => void loadExplanation()}
+            onClick={() => {
+              explainRef.current?.focus({ preventScroll: true });
+              void loadExplanation();
+            }}
             className="mt-3 inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-dc-control bg-dc-raised px-3 py-1 text-xs font-medium text-dc-ink transition hover:border-dc-indigo"
           >
             <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
@@ -874,6 +900,7 @@ export function ProductDetail({
           </details>
         </section>
       )}
+      </div>
     </div>
   );
 }

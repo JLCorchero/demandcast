@@ -112,6 +112,12 @@ export default function App() {
     void connectApi();
   }, [connectApi]);
 
+  // El botón «Reintentar» desaparece al pulsarlo: el foco pasa al contenido para no perderse.
+  const handleRetry = useCallback(() => {
+    document.getElementById("contenido")?.focus({ preventScroll: true });
+    void connectApi();
+  }, [connectApi]);
+
   const handleInspectProduct = (itemId: string) => {
     jumpSeqRef.current += 1;
     setJumpRequest({ id: itemId, seq: jumpSeqRef.current });
@@ -281,7 +287,7 @@ export default function App() {
             elapsedSeconds={elapsedSeconds}
             errorMessage={errorMessage}
             missingEndpoints={missingEndpoints}
-            onRetry={() => void connectApi()}
+            onRetry={handleRetry}
           />
 
           {activeTab === "overview" && (
@@ -290,7 +296,7 @@ export default function App() {
               summary={summary}
               apiStatus={apiStatus}
               onSelectProduct={handleInspectProduct}
-              onRetry={() => void connectApi()}
+              onRetry={handleRetry}
             />
           )}
 
@@ -302,7 +308,7 @@ export default function App() {
               elapsedSeconds={elapsedSeconds}
               jumpRequest={jumpRequest}
               onConsumeJump={handleConsumeJump}
-              onRetry={() => void connectApi()}
+              onRetry={handleRetry}
             />
           )}
 
