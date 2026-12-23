@@ -1,12 +1,17 @@
+import { THEME } from "./theme.ts";
+
 const esNumberCache = new Map<number, Intl.NumberFormat>();
 
 function getFormatter(decimals: number): Intl.NumberFormat {
   let fmt = esNumberCache.get(decimals);
   if (!fmt) {
-    fmt = new Intl.NumberFormat("es-ES", {
+    // En ES2022 lib `useGrouping` solo declara boolean, pero es-ES requiere "always" para 4 cifras (p. ej. 3.049).
+    const options = {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
-    });
+      useGrouping: "always",
+    } as unknown as Intl.NumberFormatOptions;
+    fmt = new Intl.NumberFormat("es-ES", options);
     esNumberCache.set(decimals, fmt);
   }
   return fmt;
@@ -14,19 +19,27 @@ function getFormatter(decimals: number): Intl.NumberFormat {
 
 export function formatEs(value: number | null | undefined, decimals = 2, suffix = ""): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "n/d";
-  return getFormatter(decimals).format(value) + suffix;
+  // Signo menos tipográfico, igual en toda la app.
+  return getFormatter(decimals).format(value).replace("-", "−") + suffix;
 }
 
 export function formatEuros(value: number | null | undefined, decimals = 0): string {
-  return formatEs(value, decimals, " €");
+  return formatEs(value, decimals, "\u00a0€");
 }
 
 export function formatPct(value: number | null | undefined, decimals = 1): string {
-  return formatEs(value, decimals, " %");
+  return formatEs(value, decimals, "\u00a0%");
 }
 
 export function formatDaysSinceLastSale(days: number | null): string {
   return days === null ? "Nunca ha vendido" : `${days} días`;
+}
+
+/** Fecha ISO como DD/MM/AAAA. */
+export function fullDate(isoDate: string): string {
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
 }
 
 export function shortDate(isoDate: string): string {
@@ -37,11 +50,11 @@ export function shortDate(isoDate: string): string {
 
 const MODEL_LABELS: Record<string, string> = {
   lightgbm_direct: "LightGBM directo",
-  lightgbm_lag28: "LightGBM lag 28",
-  moving_average_28: "Media móvil (28d)",
-  seasonal_naive_7: "Naive estacional (7d)",
-  naive: "Naive",
-  "lightgbm_quantile pedido + CQR": "Pedido τ_c + CQR",
+  lightgbm_lag28: "LightGBM con ventas de hace 28 días o más",
+  moving_average_28: "Media móvil (28 días)",
+  seasonal_naive_7: "Repetir la semana anterior",
+  naive: "Repetir el último día",
+  "lightgbm_quantile pedido + CQR": "Pedido τ*",
 };
 
 export function modelLabel(key: string): string {
@@ -49,43 +62,47 @@ export function modelLabel(key: string): string {
 }
 
 export const CATEGORY_COLORS: Record<string, string> = {
-  FOODS: "#6366f1",
-  HOUSEHOLD: "#10b981",
-  HOBBIES: "#f59e0b",
+  FOODS: THEME.indigo,
+  HOUSEHOLD: THEME.cyan,
+  HOBBIES: THEME.neutral,
 };
 
 export const TOOLTIP_STYLE = {
-  backgroundColor: "#0f172a",
-  borderColor: "#1e293b",
-  borderRadius: "12px",
-  color: "#f8fafc",
+  backgroundColor: THEME.raised,
+  borderColor: THEME.line,
+  borderRadius: "8px",
+  color: THEME.ink,
   fontSize: "12px",
 };
 
 const FEATURE_LABELS: Record<string, string> = {
-  mean_28: "Media ventas 28d",
-  mean_56: "Media ventas 56d",
-  mean_7: "Media ventas 7d",
-  last_sales: "Última venta",
-  std_28: "Desviación 28d",
-  zero_share_28: "% ceros (28d)",
-  days_since_last_sale: "Días sin venta",
-  same_wday_last: "Mismo día sem. anterior",
-  same_wday_mean_4: "Media 4 últimos mismos días",
-  history_days: "Antigüedad historia",
-  item_id: "Producto (item_id)",
+  mean_28: "Media de ventas, 28 días",
+  mean_56: "Media de ventas, 56 días",
+  mean_7: "Media de ventas, 7 días",
+  last_sales: "Última venta registrada",
+  std_28: "Variación de ventas, 28 días",
+  zero_share_28: "Días sin ventas (%), 28 días",
+  days_since_last_sale: "Días sin ventas",
+  same_wday_last: "Mismo día de la semana anterior",
+  same_wday_mean_4: "Media de los 4 últimos mismos días",
+  history_days: "Antigüedad del histórico",
+  item_id: "Identidad del producto",
   dept_id: "Departamento",
   cat_id: "Categoría",
-  h: "Horizonte (h)",
-  sell_price: "Precio venta",
-  price_change_pct: "Cambio precio (%)",
-  price_rel_max: "Precio rel. máximo",
-  days_since_launch: "Días desde lanzamiento",
+  h: "Día de la previsión",
+  sell_price: "Precio de venta",
+  price_change_pct: "Cambio de precio (%)",
+  price_rel_max: "Precio respecto al máximo",
+  days_since_launch: "Días desde el lanzamiento",
   wday: "Día de la semana",
   month: "Mes",
-  snap_CA: "SNAP California",
+  week_of_year: "Semana del año",
+  day_of_month: "Día del mes",
+  snap_CA: "Ayuda SNAP en California",
+  snap_ca: "Ayuda SNAP en California",
   event_name_1: "Evento",
-  event_type_1: "Tipo evento",
+  event_type_1: "Tipo de evento",
+  is_event: "Día con evento",
 };
 
 export function featureLabel(name: string): string {

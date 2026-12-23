@@ -1,16 +1,54 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* Tokens de la Consola B2B: idénticos a `THEME` en src/lib/theme.ts (verificado por theme.test.ts). */
+@theme {
+  --color-dc-bg: #0a0e14;
+  --color-dc-main: #0d121a;
+  --color-dc-surface: #111722;
+  --color-dc-raised: #161e2b;
+  --color-dc-line: #212b3b;
+  --color-dc-control: #5f7087;
+  --color-dc-ink: #e9eef6;
+  --color-dc-muted: #9ba8ba;
+  --color-dc-indigo: #7c8cff;
+  --color-dc-cyan: #1fa9bd;
+  --color-dc-cyan-text: #58c9d9;
+  --color-dc-amber: #e3ad55;
+  --color-dc-neutral: #8e9db3;
+  --color-dc-danger: #f87171;
+  --color-dc-accent: #4f5bd5;
+}
 
 @layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-dc-main);
+    color: var(--color-dc-ink);
+  }
+
   body {
     font-family: "Inter", system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+    background-color: var(--color-dc-main);
+    color: var(--color-dc-ink);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: "Space Grotesk", "Inter", system-ui, sans-serif;
   }
 
   code,
   pre,
   .font-mono {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-dc-indigo);
+    outline-offset: 2px;
   }
 }
 
@@ -23,38 +61,23 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(142, 157, 179, 0.25);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: rgba(142, 157, 179, 0.45);
 }
 
 /*
  * Cabecera fija: al enfocar o saltar a un ancla, el contenido no debe quedar tapado.
- * Alturas máximas medidas con Chrome headless (cabecera sticky): 130,5 px (<600), 98,5 px (600-1023),
- * 79 px (1024-1279) y 63 px (>=1280). El margen mínimo es de 1,5 px, entre 768 y 1023 px.
+ * Alturas medidas con Chrome headless (cabecera sticky): 100 px (320-600 px),
+ * 94 px (768-1023 px) y 49 px (>= 1024 px). Margen de 11-18 px.
  */
 html {
-  scroll-padding-top: 8.5rem; /* 136 px */
-}
-@media (min-width: 600px) {
-  html {
-    scroll-padding-top: 7.25rem; /* 116 px */
-  }
-}
-@media (min-width: 768px) {
-  html {
-    scroll-padding-top: 6.25rem; /* 100 px */
-  }
+  scroll-padding-top: 7rem; /* 112 px */
 }
 @media (min-width: 1024px) {
   html {
-    scroll-padding-top: 5.5rem; /* 88 px */
-  }
-}
-@media (min-width: 1280px) {
-  html {
-    scroll-padding-top: 4.5rem; /* 72 px */
+    scroll-padding-top: 3.75rem; /* 60 px */
   }
 }

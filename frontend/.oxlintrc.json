@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // `plugins` sustituye a los de serie: jsx-a11y viene desactivado si no se nombra.
+  "plugins": ["typescript", "react", "jsx-a11y"],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    // `role="status"` y `role="group"` son ARIA válido; cambiar de etiqueta no mejora la accesibilidad.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Las vistas marcan «cargando» al lanzar cada petición, que es sincronizar con un sistema externo.
+    "react/set-state-in-effect": "off"
+  },
+  "ignorePatterns": ["dist"]
+}

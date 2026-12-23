@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BarChart3,
-  Box,
   Calculator,
   ExternalLink,
   LayoutDashboard,
-  Moon,
-  Sun,
 } from "lucide-react";
 import { ApiStatusBanner } from "./components/ApiStatusBanner";
 import { FALLBACK_SUMMARY } from "./data/fallbackSummary";
 import { api, getApiBaseUrl } from "./lib/api";
+import { fullDate } from "./lib/format";
+import {
+  createSequence,
+  resolveConnection,
+  statusLabel,
+} from "./lib/connection";
+import type { ApiStatus, Endpoint, SummarySource } from "./lib/connection";
 import type {
   BacktestSummary,
   HealthResponse,
@@ -20,34 +25,40 @@ import type {
 import { BacktestingView } from "./views/BacktestingView";
 import { OverviewView } from "./views/OverviewView";
 import { ProductExplorerView } from "./views/ProductExplorerView";
+import type { JumpRequest } from "./views/ProductExplorerView";
 import { WhatIfSimulatorView } from "./views/WhatIfSimulatorView";
 
 type TabId = "overview" | "explorer" | "simulator" | "backtesting";
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
-  { id: "overview", label: "Resumen Tienda", icon: LayoutDashboard },
-  { id: "explorer", label: "Producto & SHAP", icon: Box },
+  { id: "overview", label: "Resumen ejecutivo", icon: LayoutDashboard },
+  { id: "explorer", label: "Productos", icon: AlertTriangle },
   { id: "simulator", label: "Simulador What-If", icon: Calculator },
-  { id: "backtesting", label: "Backtesting", icon: BarChart3 },
+  { id: "backtesting", label: "Backtesting W1–W4", icon: BarChart3 },
 ];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>("overview");
-  const [darkMode, setDarkMode] = useState(true);
 
-  const [apiStatus, setApiStatus] = useState<"waking" | "ready" | "error">("waking");
+  const [apiStatus, setApiStatus] = useState<ApiStatus>("waking");
+  const [missingEndpoints, setMissingEndpoints] = useState<Endpoint[]>([]);
+  const [summarySource, setSummarySource] = useState<SummarySource>("respaldo");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
-  const [seriesList, setSeriesList] = useState<SeriesListItem[]>([]);
+  const [seriesList, setSeriesList] = useState<SeriesListItem[] | null>(null);
   const [summary, setSummary] = useState<BacktestSummary>(FALLBACK_SUMMARY);
-  const [selectedItemId, setSelectedItemId] = useState<string>("FOODS_3_090");
+  const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(null);
+
+  const sequenceRef = useRef(createSequence());
+  const jumpSeqRef = useRef(0);
+  const summarySourceRef = useRef<SummarySource>("respaldo");
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", darkMode);
-  }, [darkMode]);
+    summarySourceRef.current = summarySource;
+  }, [summarySource]);
 
   useEffect(() => {
     if (apiStatus !== "waking") return;
@@ -58,11 +69,14 @@ export default function App() {
   }, [apiStatus]);
 
   const connectApi = useCallback(async () => {
+    const token = sequenceRef.current.next();
     setApiStatus("waking");
+    setMissingEndpoints([]);
     setElapsedSeconds(0);
     setErrorMessage(null);
     try {
       const healthRes = await api.health();
+      if (!sequenceRef.current.isCurrent(token)) return;
       setHealth(healthRes);
 
       const [overviewRes, seriesRes, summaryRes] = await Promise.allSettled([
@@ -70,25 +84,27 @@ export default function App() {
         api.series(),
         api.summary(),
       ]);
+      if (!sequenceRef.current.isCurrent(token)) return;
 
       if (overviewRes.status === "fulfilled") setOverview(overviewRes.value);
       if (seriesRes.status === "fulfilled") {
         setSeriesList(seriesRes.value.series);
-        const available = seriesRes.value.series;
-        if (available.length > 0) {
-          setSelectedItemId((prev) =>
-            available.some((s) => s.item_id === prev) ? prev : available[0].item_id
-          );
-        }
       }
       if (summaryRes.status === "fulfilled") setSummary(summaryRes.value);
 
-      setApiStatus("ready");
-    } catch (err: unknown) {
-      setApiStatus("error");
-      setErrorMessage(
-        err instanceof Error ? err.message : "No se pudo conectar con la API de DemandCast."
+      const resolved = resolveConnection(
+        { overview: overviewRes, series: seriesRes, summary: summaryRes },
+        summarySourceRef.current,
       );
+      setSummarySource(resolved.summarySource);
+      summarySourceRef.current = resolved.summarySource;
+      setMissingEndpoints(resolved.missing);
+      setApiStatus(resolved.status);
+    } catch {
+      if (!sequenceRef.current.isCurrent(token)) return;
+      setApiStatus("error");
+      setMissingEndpoints([]);
+      setErrorMessage("No se pudo conectar con la API de DemandCast.");
     }
   }, []);
 
@@ -96,107 +112,58 @@ export default function App() {
     void connectApi();
   }, [connectApi]);
 
+  // El botón «Reintentar» desaparece al pulsarlo: el foco pasa al contenido para no perderse.
+  const handleRetry = useCallback(() => {
+    document.getElementById("contenido")?.focus({ preventScroll: true });
+    void connectApi();
+  }, [connectApi]);
+
   const handleInspectProduct = (itemId: string) => {
-    setSelectedItemId(itemId);
+    jumpSeqRef.current += 1;
+    setJumpRequest({ id: itemId, seq: jumpSeqRef.current });
     setActiveTab("explorer");
   };
 
+  const handleSelectNavTab = (tabId: TabId) => {
+    setJumpRequest(null);
+    setActiveTab(tabId);
+  };
+
+  const handleConsumeJump = useCallback((seq: number) => {
+    setJumpRequest((prev) => (prev && prev.seq === seq ? null : prev));
+  }, []);
+
+  const dotClass =
+    apiStatus === "ready"
+      ? "bg-dc-cyan"
+      : apiStatus === "waking"
+        ? "animate-pulse bg-dc-indigo"
+        : apiStatus === "partial"
+          ? "bg-dc-neutral"
+          : "bg-dc-danger";
+
+  const warningCount = overview?.n_warnings;
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen overflow-x-clip bg-dc-main text-dc-ink lg:grid lg:grid-cols-[212px_minmax(0,1fr)]">
       {/* Enlace de salto: oculto hasta que recibe el foco por teclado */}
       <a
         href="#contenido"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-indigo-700 focus:shadow-lg dark:focus:bg-slate-900 dark:focus:text-indigo-300"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-lg focus:border focus:border-dc-control focus:bg-dc-raised focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-dc-ink"
       >
         Saltar al contenido
       </a>
 
-      {/* Barra superior */}
-      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/80">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2 sm:flex-nowrap sm:px-6 sm:py-3">
-          <div className="flex items-center gap-3">
-            <img src="/favicon.svg" alt="" aria-hidden="true" className="h-9 w-9 shrink-0" />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold tracking-tight">DemandCast</span>
-                <span className="hidden rounded-full bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-600 sm:inline-block dark:text-indigo-400">
-                  M5 · CA_1
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Retail Forecasting & Optimal Inventory
-              </p>
-            </div>
-          </div>
-
-          {/* Navegación desktop */}
-          <nav className="hidden items-center gap-1 rounded-2xl border border-slate-200/80 bg-slate-100/70 p-1 lg:flex dark:border-slate-800 dark:bg-slate-900">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  aria-current={active ? "page" : undefined}
-                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? "bg-white text-indigo-600 shadow-sm dark:bg-slate-800 dark:text-indigo-400"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
-                >
-                  <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Controles derecha */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-1 text-[11px] dark:border-slate-800">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  apiStatus === "ready"
-                    ? "bg-emerald-500"
-                    : apiStatus === "waking"
-                      ? "animate-pulse bg-amber-500"
-                      : "bg-rose-500"
-                }`}
-              />
-              <span className="text-slate-500 dark:text-slate-400">
-                {apiStatus === "ready"
-                  ? `API v${health?.model_version?.slice(0, 7) || "ok"}`
-                  : apiStatus === "waking"
-                    ? "Despertando…"
-                    : "Offline"}
-              </span>
-            </div>
-
-            <a
-              href={`${getApiBaseUrl()}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 transition hover:border-indigo-500/40 hover:text-indigo-600 dark:border-slate-800 dark:text-slate-300 dark:hover:text-indigo-400"
-            >
-              API Docs
-              <ExternalLink aria-hidden="true" className="h-3 w-3" />
-            </a>
-
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              aria-label={darkMode ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
-              className="rounded-xl border border-slate-200 p-1.5 text-slate-600 transition hover:bg-slate-100 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              {darkMode ? <Sun aria-hidden="true" className="h-4 w-4" /> : <Moon aria-hidden="true" className="h-4 w-4" />}
-            </button>
-          </div>
+      {/* Barra lateral desktop (>= 1024 px) */}
+      <aside className="hidden border-r border-dc-line bg-dc-bg lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:px-2.5 lg:py-4">
+        <div className="flex items-center gap-2.5 px-2 pb-5">
+          <img src="/favicon.svg" alt="" aria-hidden="true" className="h-6 w-6 shrink-0" />
+          <span className="font-display text-base font-semibold tracking-tight text-dc-ink">
+            DemandCast
+          </span>
         </div>
 
-        {/* Navegación móvil */}
-        <div className="flex gap-1 overflow-x-auto border-t border-slate-200/70 px-4 py-1 lg:hidden dark:border-slate-800/70">
+        <nav aria-label="Navegación principal" className="grid gap-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -204,61 +171,156 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleSelectNavTab(item.id)}
                 aria-current={active ? "page" : undefined}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium ${
+                className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium whitespace-nowrap transition ${
                   active
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-100 text-slate-600 dark:bg-slate-900 dark:text-slate-400"
+                    ? "border border-dc-line bg-dc-raised text-dc-ink"
+                    : "border border-transparent text-dc-muted hover:text-dc-ink"
                 }`}
               >
-                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
-                {item.label}
+                <Icon
+                  aria-hidden="true"
+                  className={`h-4 w-4 shrink-0 ${active ? "text-dc-indigo" : "text-dc-muted"}`}
+                />
+                <span>{item.label}</span>
+                {item.id === "explorer" && warningCount !== undefined && (
+                  <span className="ml-auto text-xs text-dc-amber tabular-nums">
+                    {warningCount}
+                    <span className="sr-only"> alertas</span>
+                  </span>
+                )}
               </button>
             );
           })}
+        </nav>
+
+        <div className="mt-auto border-t border-dc-line px-2 pt-3.5 text-xs leading-relaxed text-dc-muted">
+          <p className="font-medium text-dc-ink">Tienda CA_1</p>
+          <p>M5, datos públicos de Walmart</p>
+          {overview?.origin && (
+            <p className="mt-1 tabular-nums">Datos hasta el {fullDate(overview.origin)}</p>
+          )}
         </div>
-      </header>
+      </aside>
 
-      {/* Contenido principal */}
-      <main
-        id="contenido"
-        tabIndex={-1}
-        className="mx-auto max-w-7xl px-4 py-6 focus:outline-none sm:px-6"
-      >
-        <ApiStatusBanner
-          status={apiStatus}
-          elapsedSeconds={elapsedSeconds}
-          errorMessage={errorMessage}
-          onRetry={() => void connectApi()}
-        />
+      {/* Columna principal */}
+      <div className="flex min-w-0 flex-col">
+        {/* Cabecera fija */}
+        <header className="sticky top-0 z-30 border-b border-dc-line bg-dc-bg/95 backdrop-blur-md">
+          <div className="flex min-w-0 items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
+            {/* Logo visible solo por debajo de 1024 px */}
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
+              <img src="/favicon.svg" alt="" aria-hidden="true" className="h-6 w-6 shrink-0" />
+              <span className="truncate font-display text-sm font-semibold tracking-tight text-dc-ink">
+                DemandCast
+              </span>
+            </div>
 
-        {activeTab === "overview" && (
-          <OverviewView
-            overview={overview}
-            summary={summary}
-            apiStatus={apiStatus}
-            onSelectProduct={handleInspectProduct}
+            {/* Controles derecha: estado de la API y enlace a Swagger */}
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <div className="inline-flex min-h-7 items-center gap-1.5 rounded-lg border border-dc-line bg-dc-surface px-2 py-1 text-[11px] whitespace-nowrap">
+                <span aria-hidden="true" className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} />
+                <span className="text-dc-muted">{statusLabel(apiStatus, health?.model_version)}</span>
+              </div>
+
+              <a
+                href={`${getApiBaseUrl()}/docs`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-7 items-center gap-1 rounded-lg border border-dc-control bg-dc-surface px-2.5 py-1 text-xs font-medium whitespace-nowrap text-dc-ink transition hover:bg-dc-raised"
+              >
+                <span>
+                  <span className="hidden sm:inline">Documentación de la </span>API
+                </span>
+                <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+              </a>
+            </div>
+          </div>
+
+          {/* Navegación horizontal (< 1024 px) */}
+          <nav
+            aria-label="Navegación móvil"
+            className="flex gap-1 overflow-x-auto border-t border-dc-line px-3 py-1.5 lg:hidden sm:px-6"
+          >
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectNavTab(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium whitespace-nowrap transition ${
+                    active
+                      ? "border border-dc-line bg-dc-raised text-dc-ink"
+                      : "border border-transparent bg-dc-surface text-dc-muted hover:text-dc-ink"
+                  }`}
+                >
+                  <Icon
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 shrink-0 ${active ? "text-dc-indigo" : "text-dc-muted"}`}
+                  />
+                  <span>{item.label}</span>
+                  {item.id === "explorer" && warningCount !== undefined && (
+                    <span className="text-[11px] text-dc-amber tabular-nums">
+                      {warningCount}
+                      <span className="sr-only"> alertas</span>
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </header>
+
+        {/* Contenido principal */}
+        <main
+          id="contenido"
+          tabIndex={-1}
+          data-summary-source={summarySource}
+          className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 focus:outline-none sm:px-6"
+        >
+          <ApiStatusBanner
+            status={apiStatus}
+            elapsedSeconds={elapsedSeconds}
+            errorMessage={errorMessage}
+            missingEndpoints={missingEndpoints}
+            onRetry={handleRetry}
           />
-        )}
 
-        {activeTab === "explorer" && (
-          <ProductExplorerView
-            seriesList={seriesList}
-            selectedItemId={selectedItemId}
-            onSelectItemId={setSelectedItemId}
-            apiReady={apiStatus === "ready"}
-          />
-        )}
+          {activeTab === "overview" && (
+            <OverviewView
+              overview={overview}
+              summary={summary}
+              apiStatus={apiStatus}
+              onSelectProduct={handleInspectProduct}
+              onRetry={handleRetry}
+            />
+          )}
 
-        {activeTab === "simulator" && <WhatIfSimulatorView summary={summary} />}
+          {activeTab === "explorer" && (
+            <ProductExplorerView
+              overview={overview}
+              seriesList={seriesList}
+              apiStatus={apiStatus}
+              elapsedSeconds={elapsedSeconds}
+              jumpRequest={jumpRequest}
+              onConsumeJump={handleConsumeJump}
+              onRetry={handleRetry}
+            />
+          )}
 
-        {activeTab === "backtesting" && <BacktestingView summary={summary} />}
-      </main>
+          {activeTab === "simulator" && <WhatIfSimulatorView summary={summary} />}
 
-      <footer className="mt-10 border-t border-slate-200/70 py-6 text-center text-xs text-slate-500 dark:border-slate-800/70 dark:text-slate-400">
-        DemandCast · DuckDB + LightGBM + CQR + TreeSHAP + FastAPI + React/Tailwind
-      </footer>
+          {activeTab === "backtesting" && <BacktestingView summary={summary} />}
+        </main>
+
+        <footer className="mt-8 border-t border-dc-line py-5 text-center text-xs text-dc-muted">
+          Previsión de ventas y pedidos con datos públicos de Walmart (M5) · LightGBM · FastAPI · React
+        </footer>
+      </div>
     </div>
   );
 }

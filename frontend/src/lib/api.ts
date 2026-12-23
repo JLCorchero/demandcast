@@ -6,6 +6,8 @@ import type {
   OverviewResponse,
   SeriesListResponse,
 } from "../types/api";
+import { createSeriesCache } from "./seriesCache";
+import type { CachedSeries } from "./seriesCache";
 
 declare global {
   interface Window {
@@ -26,7 +28,7 @@ export function getApiBaseUrl(): string {
 
 async function fetchJson<T>(
   path: string,
-  options: RequestInit & { timeoutMs?: number } = {}
+  options: RequestInit & { timeoutMs?: number } = {},
 ): Promise<T> {
   const { timeoutMs = 15000, ...init } = options;
   const controller = new AbortController();
@@ -60,9 +62,18 @@ async function fetchJson<T>(
   }
 }
 
-// Caché en memoria de sesión para respuestas deterministas de forecast y explain
-const forecastCache = new Map<string, ForecastResponse>();
+function fetchForecastRaw(ids: string[]): Promise<ForecastResponse> {
+  return fetchJson<ForecastResponse>("/forecast", {
+    method: "POST",
+    body: JSON.stringify({ ids, include_history: true }),
+    timeoutMs: 30000,
+  });
+}
+
+// Caché en memoria de sesión por serie (lotes compartidos en vuelo) y para /explain.
+const seriesCache = createSeriesCache(fetchForecastRaw);
 const explainCache = new Map<string, ExplainResponse>();
+const explainInFlight = new Map<string, Promise<ExplainResponse>>();
 
 export const api = {
   // 60 s: la primera llamada puede tener que despertar la API.
@@ -74,27 +85,33 @@ export const api = {
 
   summary: () => fetchJson<BacktestSummary>("/summary"),
 
-  async forecast(ids: string[]): Promise<ForecastResponse> {
-    const key = ids.join(",");
-    const cached = forecastCache.get(key);
-    if (cached) return cached;
-    const data = await fetchJson<ForecastResponse>("/forecast", {
-      method: "POST",
-      body: JSON.stringify({ ids, include_history: true }),
-      timeoutMs: 30000,
-    });
-    forecastCache.set(key, data);
-    return data;
-  },
+  peekForecast: (id: string): CachedSeries | undefined => seriesCache.peek(id),
+
+  loadForecasts: (ids: string[]): Promise<Map<string, CachedSeries>> => seriesCache.load(ids),
+
+  loadProductForecast: (id: string, alertIds: string[]): Promise<CachedSeries> =>
+    seriesCache.loadProduct(id, alertIds),
 
   async explain(seriesId: string): Promise<ExplainResponse> {
     const cached = explainCache.get(seriesId);
     if (cached) return cached;
-    const data = await fetchJson<ExplainResponse>(
+
+    const existing = explainInFlight.get(seriesId);
+    if (existing) return existing;
+
+    const request = fetchJson<ExplainResponse>(
       `/explain/${encodeURIComponent(seriesId)}`,
-      { timeoutMs: 30000 }
-    );
-    explainCache.set(seriesId, data);
-    return data;
+      { timeoutMs: 30000 },
+    )
+      .then((data) => {
+        explainCache.set(seriesId, data);
+        return data;
+      })
+      .finally(() => {
+        explainInFlight.delete(seriesId);
+      });
+
+    explainInFlight.set(seriesId, request);
+    return request;
   },
 };

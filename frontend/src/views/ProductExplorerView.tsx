@@ -1,629 +1,921 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle,
-  Calendar,
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Loader2,
-  Package,
+  RefreshCw,
   Search,
-  Sparkles,
-  Target,
-  TrendingUp,
 } from "lucide-react";
-import {
-  Area,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ComposedChart,
-  Line,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { KpiCard } from "../components/KpiCard";
+import { MiniSparkline, ProductPanel } from "../components/ProductPanel";
 import { api } from "../lib/api";
+import { createSequence } from "../lib/connection";
+import type { ApiStatus } from "../lib/connection";
 import {
-  featureLabel,
+  CATEGORY_COLORS,
   formatDaysSinceLastSale,
   formatEs,
-  formatPct,
-  shortDate,
-  TOOLTIP_STYLE,
 } from "../lib/format";
-import { useIsDark } from "../lib/useIsDark";
+import {
+  featuredLabel,
+  PAGE_SIZE,
+  filterProducts,
+  forecastTotals,
+  listState,
+  paginate,
+  sortAlerts,
+} from "../lib/productList";
+import type { ListFilter } from "../lib/productList";
+import type { CachedSeries } from "../lib/seriesCache";
+import { formatUnits } from "../lib/shapView";
+import { THEME } from "../lib/theme";
 import type {
   ExplainResponse,
-  ForecastSeriesItem,
+  OverviewResponse,
   SeriesListItem,
 } from "../types/api";
+import { FEATURED_IDS, ProductDetail } from "./ProductDetail";
 
-interface ProductExplorerViewProps {
-  seriesList: SeriesListItem[];
-  selectedItemId: string;
-  onSelectItemId: (itemId: string) => void;
-  apiReady: boolean;
+export interface JumpRequest {
+  id: string;
+  seq: number;
 }
 
-const FEATURED_SKUS = [
-  { id: "FOODS_3_090", label: "FOODS_3_090 (Top ventas)" },
-  { id: "FOODS_3_524", label: "FOODS_3_524 (Alerta 52d)" },
-  { id: "HOUSEHOLD_1_001", label: "HOUSEHOLD_1_001" },
-  { id: "HOBBIES_1_001", label: "HOBBIES_1_001" },
-];
+type FocusOrigin =
+  | { kind: "row"; id: string }
+  | { kind: "quick"; itemId: string }
+  | null;
+
+interface ProductExplorerViewProps {
+  overview: OverviewResponse | null;
+  seriesList: SeriesListItem[] | null;
+  apiStatus: ApiStatus;
+  elapsedSeconds: number;
+  jumpRequest: JumpRequest | null;
+  onConsumeJump: (seq: number) => void;
+  onRetry: () => void;
+}
 
 export function ProductExplorerView({
+  overview,
   seriesList,
-  selectedItemId,
-  onSelectItemId,
-  apiReady,
+  apiStatus,
+  elapsedSeconds,
+  jumpRequest,
+  onConsumeJump,
+  onRetry,
 }: ProductExplorerViewProps) {
+  const [filter, setFilter] = useState<ListFilter>("alerts");
   const [category, setCategory] = useState<string>("ALL");
-  const [onlyWarnings, setOnlyWarnings] = useState(false);
   const [search, setSearch] = useState("");
-  const [showHistory, setShowHistory] = useState(true);
-  const [showOrder, setShowOrder] = useState(true);
-  const isDark = useIsDark();
-  // Ticks de Recharts: #64748b en claro (AA), los colores actuales en oscuro.
-  const tickFill = isDark ? "#94a3b8" : "#64748b";
-  const labelFill = isDark ? "#cbd5e1" : "#64748b";
+  const [page, setPage] = useState<number>(1);
 
-  const [forecastSeries, setForecastSeries] = useState<ForecastSeriesItem | null>(null);
-  const [intervalLevel, setIntervalLevel] = useState<number>(0.8);
-  const [explanation, setExplanation] = useState<ExplainResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [panelItem, setPanelItem] = useState<SeriesListItem | null>(null);
+  const [detailTarget, setDetailTarget] = useState<{ id: string; itemId: string } | null>(null);
 
-  const [shapMode, setShapMode] = useState<"summary" | "daily">("summary");
-  const [selectedDayIndex, setSelectedDayIndex] = useState<number>(0);
+  // Lote de alertas (CA3)
+  const [alertForecasts, setAlertForecasts] = useState<Map<string, CachedSeries>>(
+    () => new Map(),
+  );
+  const [batchLoading, setBatchLoading] = useState(false);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
-  const filteredSeries = useMemo(() => {
-    const term = search.trim().toUpperCase();
-    return seriesList.filter((item) => {
-      if (category !== "ALL" && item.cat_id !== category) return false;
-      if (onlyWarnings && !item.warning) return false;
-      if (term && !item.item_id.toUpperCase().includes(term)) return false;
-      return true;
-    });
-  }, [seriesList, category, onlyWarnings, search]);
+  // Estado del panel lateral (independiente para /forecast y /explain)
+  const [panelForecast, setPanelForecast] = useState<CachedSeries | null>(null);
+  const [panelForecastLoading, setPanelForecastLoading] = useState(false);
+  const [panelForecastError, setPanelForecastError] = useState<string | null>(null);
+
+  const [panelExplain, setPanelExplain] = useState<ExplainResponse | null>(null);
+  const [panelExplainLoading, setPanelExplainLoading] = useState(false);
+  const [panelExplainError, setPanelExplainError] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const rowButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const quickSkuButtonRefs = useRef(new Map<string, HTMLButtonElement>());
+  const lastOpenerIdRef = useRef<string | null>(null);
+  const detailOriginRef = useRef<FocusOrigin>(null);
+  const pendingFocusRestoreRef = useRef<FocusOrigin>(null);
+  const lastHandledJumpSeqRef = useRef<number | null>(null);
+  const pendingScrollIdRef = useRef<string | null>(null);
+  const panelItemIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!apiReady || !selectedItemId) return;
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
+    panelItemIdRef.current = panelItem?.id ?? null;
+  }, [panelItem]);
 
-    Promise.all([api.forecast([selectedItemId]), api.explain(selectedItemId)])
-      .then(([forecastRes, explainRes]) => {
-        if (cancelled) return;
-        setForecastSeries(forecastRes.series[0] ?? null);
-        setIntervalLevel(forecastRes.interval_level);
-        setExplanation(explainRes);
-        setSelectedDayIndex(0);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : "Error consultando la API.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+  const listRef = useRef<HTMLElement>(null);
+  const batchSeqRef = useRef(createSequence());
+  const panelForecastSeqRef = useRef(createSequence());
+  const panelExplainSeqRef = useRef(createSequence());
 
-    return () => {
-      cancelled = true;
-    };
-  }, [apiReady, selectedItemId]);
+  const apiReady = apiStatus === "ready" || apiStatus === "partial";
 
-  const chartData = useMemo(() => {
-    if (!forecastSeries) return [];
-    const points: Array<{
-      date: string;
-      label: string;
-      sales?: number;
-      mean?: number;
-      band?: [number, number];
-      order_qty?: number;
-    }> = [];
+  const alertsSorted = useMemo(
+    () => (overview ? sortAlerts(overview.warnings) : null),
+    [overview],
+  );
+  const alertIds = useMemo(
+    () => (alertsSorted ? alertsSorted.map((item) => item.id) : []),
+    [alertsSorted],
+  );
+  const alertIdsKey = alertIds.join(",");
 
-    if (showHistory && forecastSeries.history) {
-      for (const h of forecastSeries.history) {
-        points.push({
-          date: h.date,
-          label: shortDate(h.date),
-          sales: h.sales,
-        });
+  const activeItems = filter === "alerts" ? alertsSorted : seriesList;
+  const currentListState = listState(apiStatus, activeItems);
+
+  const filteredItems = useMemo(
+    () => (activeItems ? filterProducts(activeItems, category, search) : []),
+    [activeItems, category, search],
+  );
+
+  const paginatedAll = useMemo(
+    () => paginate(filteredItems, page, PAGE_SIZE),
+    [filteredItems, page],
+  );
+
+  const visibleRows = filter === "alerts" ? filteredItems : paginatedAll.rows;
+
+  // Sincroniza las filas de alertas y el panel abierto cuando la caché completa el conjunto.
+  const syncCachedAlerts = useCallback((ids: string[]) => {
+    const synced = new Map<string, CachedSeries>();
+    let allCached = ids.length > 0;
+    for (const aid of ids) {
+      const hit = api.peekForecast(aid);
+      if (hit) {
+        synced.set(aid, hit);
+      } else {
+        allCached = false;
       }
     }
-
-    for (const f of forecastSeries.forecast) {
-      points.push({
-        date: f.date,
-        label: shortDate(f.date),
-        mean: Number(f.mean.toFixed(2)),
-        band: [Number(f.lo_80.toFixed(2)), Number(f.hi_80.toFixed(2))],
-        order_qty: f.order_qty,
-      });
+    if (synced.size > 0) {
+      setAlertForecasts(synced);
     }
-    return points;
-  }, [forecastSeries, showHistory]);
+    if (allCached) {
+      batchSeqRef.current.next();
+      setBatchLoading(false);
+      setBatchError(null);
+    }
+    return { synced, allCached };
+  }, []);
 
-  const originLabel = useMemo(() => {
-    const hist = forecastSeries?.history;
-    if (!showHistory || !hist || hist.length === 0) return null;
-    return shortDate(hist[hist.length - 1].date);
-  }, [forecastSeries, showHistory]);
+  // Carga única del lote de las 62 alertas al abrir Alertas (CA3).
+  const loadAlertBatch = useCallback(async () => {
+    const currentAlertIds = alertIdsKey ? alertIdsKey.split(",") : [];
+    if (!apiReady || currentAlertIds.length === 0) return;
 
-  const shapChartData = useMemo(() => {
-    if (!explanation) return [];
-    if (shapMode === "summary") {
-      return explanation.summary.slice(0, 10).map((row) => ({
-        name: `${featureLabel(row.feature)} (×${formatEs(row.factor, 2)})`,
-        feature: row.feature,
-        phi: Number(row.mean_shap.toFixed(4)),
-      }));
+    const { synced: cachedMap, allCached } = syncCachedAlerts(currentAlertIds);
+    if (allCached) {
+      const openId = panelItemIdRef.current;
+      if (openId && cachedMap.has(openId)) {
+        panelForecastSeqRef.current.next();
+        setPanelForecast(cachedMap.get(openId)!);
+        setPanelForecastLoading(false);
+        setPanelForecastError(null);
+      }
+      return;
     }
 
-    const dayRow = explanation.daily[selectedDayIndex];
-    if (!dayRow) return [];
-    const entries: Array<{ name: string; feature: string; phi: number }> = [];
-    for (const [key, val] of Object.entries(dayRow)) {
-      if (!key.startsWith("phi_")) continue;
-      const feat = key.slice(4);
-      const phi = Number(val);
-      entries.push({
-        name: `${featureLabel(feat)} (×${formatEs(Math.exp(phi), 2)})`,
-        feature: feat,
-        phi: Number(phi.toFixed(4)),
-      });
+    const token = batchSeqRef.current.next();
+    setBatchLoading(true);
+    setBatchError(null);
+    try {
+      const map = await api.loadForecasts(currentAlertIds);
+      if (!batchSeqRef.current.isCurrent(token)) return;
+      setAlertForecasts(new Map(map));
+      setBatchError(null);
+      // Si hay un panel abierto de una alerta, se recupera también al instante.
+      const openId = panelItemIdRef.current;
+      if (openId && map.has(openId)) {
+        panelForecastSeqRef.current.next();
+        setPanelForecast(map.get(openId)!);
+        setPanelForecastLoading(false);
+        setPanelForecastError(null);
+      }
+    } catch {
+      if (!batchSeqRef.current.isCurrent(token)) return;
+      setBatchError("No se pudo cargar la previsión.");
+    } finally {
+      if (batchSeqRef.current.isCurrent(token)) {
+        setBatchLoading(false);
+      }
     }
-    return entries.sort((a, b) => Math.abs(b.phi) - Math.abs(a.phi)).slice(0, 10);
-  }, [explanation, shapMode, selectedDayIndex]);
+  }, [apiReady, alertIdsKey, syncCachedAlerts]);
 
-  const totalMean = forecastSeries
-    ? forecastSeries.forecast.reduce((acc, r) => acc + r.mean, 0)
-    : 0;
-  const totalOrder = forecastSeries
-    ? forecastSeries.forecast.reduce((acc, r) => acc + r.order_qty, 0)
-    : 0;
-  const safetyBufferPct = totalMean > 0 ? ((totalOrder - totalMean) / totalMean) * 100 : 0;
+  useEffect(() => {
+    if (filter !== "alerts" || detailTarget !== null) return;
+    void loadAlertBatch();
+  }, [filter, detailTarget, loadAlertBatch]);
+
+  // Carga independiente de previsión y explicación para el panel lateral (CA4, CA5, CA6).
+  const fetchPanelForecast = useCallback(
+    async (id: string) => {
+      const currentAlertIds = alertIdsKey ? alertIdsKey.split(",") : [];
+      const token = panelForecastSeqRef.current.next();
+      const cached = api.peekForecast(id);
+      if (cached) {
+        setPanelForecast(cached);
+        setPanelForecastLoading(false);
+        setPanelForecastError(null);
+        if (currentAlertIds.includes(id)) {
+          syncCachedAlerts(currentAlertIds);
+        }
+        return;
+      }
+
+      setPanelForecast(null);
+      setPanelForecastLoading(true);
+      setPanelForecastError(null);
+      try {
+        const res = await api.loadProductForecast(id, currentAlertIds);
+        if (!panelForecastSeqRef.current.isCurrent(token)) return;
+        setPanelForecast(res);
+        setPanelForecastError(null);
+        // Si es una alerta, la petición habrá completado las 62: rellena la tabla y quita el aviso.
+        if (currentAlertIds.includes(id)) {
+          syncCachedAlerts(currentAlertIds);
+        }
+      } catch {
+        if (!panelForecastSeqRef.current.isCurrent(token)) return;
+        setPanelForecastError("No se pudo cargar la previsión.");
+      } finally {
+        if (panelForecastSeqRef.current.isCurrent(token)) {
+          setPanelForecastLoading(false);
+        }
+      }
+    },
+    [alertIdsKey, syncCachedAlerts],
+  );
+
+  const fetchPanelExplain = useCallback(async (id: string) => {
+    const token = panelExplainSeqRef.current.next();
+    setPanelExplain(null);
+    setPanelExplainLoading(true);
+    setPanelExplainError(null);
+    try {
+      const res = await api.explain(id);
+      if (!panelExplainSeqRef.current.isCurrent(token)) return;
+      setPanelExplain(res);
+    } catch {
+      if (!panelExplainSeqRef.current.isCurrent(token)) return;
+      setPanelExplainError("No se pudo cargar la explicación.");
+    } finally {
+      if (panelExplainSeqRef.current.isCurrent(token)) {
+        setPanelExplainLoading(false);
+      }
+    }
+  }, []);
+
+  const openPanelFor = useCallback(
+    (item: SeriesListItem) => {
+      lastOpenerIdRef.current = item.id;
+      setPanelItem(item);
+      void fetchPanelForecast(item.id);
+      void fetchPanelExplain(item.id);
+    },
+    [fetchPanelForecast, fetchPanelExplain],
+  );
+
+  const restoreFocusTo = useCallback((origin: FocusOrigin, scrollRowIntoView = false) => {
+    if (origin?.kind === "quick") {
+      const quickBtn = quickSkuButtonRefs.current.get(origin.itemId);
+      if (quickBtn && quickBtn.isConnected) {
+        quickBtn.focus();
+        return;
+      }
+    } else if (origin?.kind === "row") {
+      const targetBtn = rowButtonRefs.current.get(origin.id);
+      if (targetBtn && targetBtn.isConnected) {
+        if (scrollRowIntoView) {
+          targetBtn.scrollIntoView({ block: "center", behavior: "auto" });
+        }
+        targetBtn.focus();
+        return;
+      }
+    }
+    searchInputRef.current?.focus();
+  }, []);
+
+  const handleClosePanel = useCallback(() => {
+    const returnId = lastOpenerIdRef.current;
+    setPanelItem(null);
+    setPanelForecast(null);
+    setPanelForecastError(null);
+    setPanelExplain(null);
+    setPanelExplainError(null);
+    // Invalida respuestas en vuelo al cerrar.
+    panelForecastSeqRef.current.next();
+    panelExplainSeqRef.current.next();
+    window.requestAnimationFrame(() =>
+      restoreFocusTo(returnId ? { kind: "row", id: returnId } : null, true),
+    );
+  }, [restoreFocusTo]);
+
+  // Salto desde una alerta del Resumen (CA8): fuerza Alertas, limpia filtros, abre el panel y se consume una vez.
+  useEffect(() => {
+    if (!jumpRequest) return;
+    if (lastHandledJumpSeqRef.current === jumpRequest.seq) return;
+    if (!alertsSorted) return;
+
+    const match = alertsSorted.find(
+      (item) => item.id === jumpRequest.id || item.item_id === jumpRequest.id,
+    );
+    if (!match) {
+      lastHandledJumpSeqRef.current = jumpRequest.seq;
+      onConsumeJump(jumpRequest.seq);
+      return;
+    }
+
+    lastHandledJumpSeqRef.current = jumpRequest.seq;
+    onConsumeJump(jumpRequest.seq);
+    setDetailTarget(null);
+    setFilter("alerts");
+    setCategory("ALL");
+    setSearch("");
+    setPage(1);
+    pendingScrollIdRef.current = match.id;
+    openPanelFor(match);
+  }, [jumpRequest, alertsSorted, openPanelFor, onConsumeJump]);
+
+  // Desplaza la fila del salto a la vista en escritorio amplio (>= 1280 px), donde tabla y panel se ven a la vez.
+  useEffect(() => {
+    const scrollId = pendingScrollIdRef.current;
+    if (!scrollId || detailTarget !== null || filter !== "alerts") return;
+    const btn = rowButtonRefs.current.get(scrollId);
+    if (btn) {
+      if (!window.matchMedia("(max-width: 1279px)").matches) {
+        btn.scrollIntoView({ block: "center", behavior: "auto" });
+      }
+      pendingScrollIdRef.current = null;
+    }
+  }, [visibleRows, detailTarget, filter, panelItem]);
+
+  // Devuelve el foco tras volver desde ProductDetail (CA7).
+  useEffect(() => {
+    if (detailTarget !== null || !pendingFocusRestoreRef.current) return;
+    const origin = pendingFocusRestoreRef.current;
+    pendingFocusRestoreRef.current = null;
+    window.requestAnimationFrame(() => restoreFocusTo(origin, origin?.kind === "row"));
+  }, [detailTarget, restoreFocusTo]);
+
+  const resolveFullId = useCallback(
+    (itemId: string): string => {
+      const fromAll = seriesList?.find((s) => s.item_id === itemId || s.id === itemId);
+      if (fromAll) return fromAll.id;
+      const fromAlerts = alertsSorted?.find((s) => s.item_id === itemId || s.id === itemId);
+      if (fromAlerts) return fromAlerts.id;
+      return itemId.endsWith("_CA_1_evaluation") ? itemId : `${itemId}_CA_1_evaluation`;
+    },
+    [seriesList, alertsSorted],
+  );
+
+  const handleOpenQuickSkuFromList = (itemId: string) => {
+    detailOriginRef.current = { kind: "quick", itemId };
+    const fullId = resolveFullId(itemId);
+    setDetailTarget({ id: fullId, itemId });
+  };
+
+  const handleSelectQuickSkuInDetail = (itemId: string) => {
+    const fullId = resolveFullId(itemId);
+    setDetailTarget({ id: fullId, itemId });
+  };
+
+  const handleBackFromDetail = () => {
+    pendingFocusRestoreRef.current = detailOriginRef.current;
+    setDetailTarget(null);
+  };
+
+  const handleFilterChange = (next: ListFilter) => {
+    setFilter(next);
+    setPage(1);
+  };
+
+  const handleCategoryChange = (next: string) => {
+    setCategory(next);
+    setPage(1);
+  };
+
+  const handleSearchChange = (next: string) => {
+    setSearch(next);
+    setPage(1);
+  };
+
+  if (detailTarget) {
+    return (
+      <ProductDetail
+        productId={detailTarget.id}
+        itemLabel={detailTarget.itemId}
+        alertIds={alertIds}
+        alerts={alertsSorted}
+        apiReady={apiReady}
+        apiDown={apiStatus === "error"}
+        onSelectQuickSku={handleSelectQuickSkuInDetail}
+        onBack={handleBackFromDetail}
+      />
+    );
+  }
+
+  const alertsLabel =
+    overview !== null ? `Alertas (${formatEs(overview.n_warnings, 0)})` : "Alertas";
+  const allLabel =
+    seriesList !== null
+      ? `Todos los productos (${formatEs(seriesList.length, 0)})`
+      : "Todos los productos";
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Explorador de Producto & TreeSHAP
+    <div className="space-y-4">
+      {/* Cabecera */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-dc-ink">
+            Productos
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Inspecciona la previsión a 28 días, banda conformal 80 %, pedido recomendado y
-            explicabilidad día a día.
+          <p className="mt-0.5 text-sm text-dc-muted">
+            Revisa las alertas o busca cualquier producto para ver su previsión y qué la explica.
           </p>
         </div>
 
-        {/* Accesos rápidos */}
-        <div className="flex flex-wrap gap-1.5">
-          {FEATURED_SKUS.map((sku) => (
+        {/* Accesos rápidos (CA7): abren directamente el detalle */}
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Accesos rápidos a detalle">
+          {FEATURED_IDS.map((id) => (
             <button
-              key={sku.id}
+              key={id}
+              ref={(el) => {
+                if (el) {
+                  quickSkuButtonRefs.current.set(id, el);
+                } else {
+                  quickSkuButtonRefs.current.delete(id);
+                }
+              }}
               type="button"
-              onClick={() => onSelectItemId(sku.id)}
-              aria-pressed={selectedItemId === sku.id}
-              className={`rounded-xl border px-2.5 py-1 text-xs font-medium transition ${
-                selectedItemId === sku.id
-                  ? "border-indigo-500 bg-indigo-500/15 text-indigo-600 dark:text-indigo-300"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
-              }`}
+              onClick={() => handleOpenQuickSkuFromList(id)}
+              className="min-h-8 rounded-lg border border-dc-control bg-dc-surface px-2.5 py-1 text-xs font-medium text-dc-ink transition hover:bg-dc-raised"
             >
-              {sku.label}
+              {featuredLabel(id, alertsSorted)}
             </button>
           ))}
         </div>
       </div>
 
-      {/* Barra de filtros */}
-      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm md:grid-cols-12 dark:border-slate-800 dark:bg-slate-900/70">
-        <div className="md:col-span-3">
-          <label
-            htmlFor="explorer-categoria"
-            className="mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400"
+      {/* Conmutador de filtro + buscador + categoría */}
+      <div className="flex flex-col gap-3 rounded-xl border border-dc-line bg-dc-surface p-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div
+          role="group"
+          aria-label="Filtrar productos"
+          className="inline-flex w-full rounded-lg border border-dc-line bg-dc-bg p-0.5 sm:w-auto"
+        >
+          <button
+            type="button"
+            onClick={() => handleFilterChange("alerts")}
+            aria-pressed={filter === "alerts"}
+            className={`min-h-8 flex-1 rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
+              filter === "alerts"
+                ? "bg-dc-accent text-white"
+                : "text-dc-muted hover:text-dc-ink"
+            }`}
           >
-            Categoría
-          </label>
+            {alertsLabel}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleFilterChange("all")}
+            aria-pressed={filter === "all"}
+            className={`min-h-8 flex-1 rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition sm:flex-initial ${
+              filter === "all"
+                ? "bg-dc-accent text-white"
+                : "text-dc-muted hover:text-dc-ink"
+            }`}
+          >
+            {allLabel}
+          </button>
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:justify-end">
+          <div className="relative min-w-[160px] flex-1 sm:max-w-[260px]">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-dc-muted"
+            />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Buscar producto…"
+              aria-label="Buscar producto"
+              className="min-h-8 w-full rounded-lg border border-dc-control bg-dc-bg py-1 pr-2.5 pl-8 text-[13px] text-dc-ink placeholder:text-dc-muted"
+            />
+          </div>
+
           <select
-            id="explorer-categoria"
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+            aria-label="Filtrar por categoría"
+            onChange={(e) => handleCategoryChange(e.target.value)}
+            className="min-h-8 w-full max-w-full rounded-lg border border-dc-control bg-dc-bg py-1 pr-7 pl-2.5 text-[13px] text-dc-ink sm:w-auto"
           >
-            <option value="ALL">Todas ({seriesList.length || 3049})</option>
+            <option value="ALL">Todas las categorías</option>
             <option value="FOODS">FOODS</option>
             <option value="HOUSEHOLD">HOUSEHOLD</option>
             <option value="HOBBIES">HOBBIES</option>
           </select>
         </div>
-
-        <div className="md:col-span-3">
-          <label
-            htmlFor="explorer-busqueda"
-            className="mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400"
-          >
-            Buscar por item_id
-          </label>
-          <div className="relative">
-            <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              id="explorer-busqueda"
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Ej. FOODS_3_090"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pr-3 pl-9 text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            />
-          </div>
-        </div>
-
-        <div className="md:col-span-4">
-          <label
-            htmlFor="explorer-producto"
-            className="mb-1 block text-xs font-medium text-slate-500 dark:text-slate-400"
-          >
-            Producto ({filteredSeries.length} coincidencias)
-          </label>
-          <select
-            id="explorer-producto"
-            value={selectedItemId}
-            onChange={(e) => onSelectItemId(e.target.value)}
-            disabled={filteredSeries.length === 0}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-          >
-            {filteredSeries.slice(0, 500).map((item) => (
-              <option key={item.id} value={item.item_id}>
-                {item.item_id} {item.warning ? "⚠" : ""} ({item.cat_id})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-end md:col-span-2">
-          <button
-            type="button"
-            onClick={() => setOnlyWarnings((v) => !v)}
-            aria-pressed={onlyWarnings}
-            className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-              onlyWarnings
-                ? "border-amber-500 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-            }`}
-          >
-            <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
-            Solo alertas
-          </button>
-        </div>
       </div>
 
-      {!apiReady && (
-        <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          Esperando a que despierte la API para ejecutar la inferencia LightGBM + TreeSHAP en
-          vivo…
+      {/* Estados globales sin datos (CA1): nunca tabla vacía sin explicación */}
+      {currentListState === "waking" && (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-dc-control bg-dc-surface px-4 py-12 text-center text-sm text-dc-muted">
+          <Loader2 aria-hidden="true" className="mb-3 h-5 w-5 animate-spin text-dc-indigo" />
+          <p className="font-medium text-dc-ink">
+            Despertando la API para cargar {filter === "alerts" ? "las alertas" : "el catálogo"}…{" "}
+            <span className="tabular-nums">({elapsedSeconds} s)</span>
+          </p>
+          <p className="mt-1 text-xs">
+            El servidor puede tardar unos segundos tras un periodo inactivo.
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-dc-accent px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+          >
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+            Reintentar
+          </button>
         </div>
       )}
 
-      {error && (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-200">
-          {error}
+      {currentListState === "error" && (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-dc-danger/50 bg-dc-surface px-4 py-12 text-center text-sm text-dc-muted">
+          <p className="font-medium text-dc-ink">
+            {filter === "alerts"
+              ? "No se pudieron cargar las alertas."
+              : "No se pudo cargar el catálogo."}
+          </p>
+          <p className="mt-1 text-xs">
+            {filter === "alerts"
+              ? "Puedes reintentar o cambiar a «Todos los productos» si está disponible."
+              : "Puedes reintentar o cambiar a «Alertas» si está disponible."}
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-dc-accent px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+          >
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+            Reintentar
+          </button>
         </div>
       )}
 
-      {apiReady && loading && (
-        <div className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-12 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900/70">
-          <Loader2 aria-hidden="true" className="h-5 w-5 animate-spin text-indigo-500" />
-          Calculando previsión, cuantiles CQR y TreeSHAP para{" "}
-          <span className="font-mono font-semibold">{selectedItemId}</span>…
+      {currentListState === "empty" && (
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-dc-control bg-dc-surface px-4 py-12 text-center text-sm text-dc-muted">
+          <p className="font-medium text-dc-ink">
+            {filter === "alerts"
+              ? "No hay productos con alerta."
+              : "No hay productos que mostrar."}
+          </p>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-4 inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-dc-accent px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+          >
+            <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+            Reintentar
+          </button>
         </div>
       )}
 
-      {apiReady && !loading && forecastSeries && (
-        <>
-          {forecastSeries.warning && (
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-800 dark:text-amber-200">
-              <AlertTriangle aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
-              <div>
-                <p className="font-semibold">Alerta de serie sin ventas recientes</p>
-                <p className="mt-0.5 text-xs opacity-90">{forecastSeries.warning}</p>
-              </div>
+      {/* Aviso de fallo al cargar previsiones en Alertas (la tabla sigue visible con n/d) */}
+      {currentListState === "ready" && filter === "alerts" && batchError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dc-danger/40 bg-dc-danger/10 px-4 py-2.5 text-xs text-dc-ink"
+        >
+          <span>{batchError} Se muestran nombre y días sin ventas.</span>
+          <button
+            type="button"
+            onClick={() => {
+              listRef.current?.focus({ preventScroll: true });
+              void loadAlertBatch();
+            }}
+            className="inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-md border border-dc-control bg-dc-raised px-2.5 py-1 text-xs font-medium text-dc-ink transition hover:border-dc-indigo"
+          >
+            <RefreshCw aria-hidden="true" className="h-3 w-3" />
+            Reintentar
+          </button>
+        </div>
+      )}
+
+      {/* Lista + panel lateral */}
+      {currentListState === "ready" && (
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            panelItem ? "xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start" : ""
+          }`}
+        >
+          {/* Panel lateral no modal (por debajo de 1280 px va encima de la tabla; desde 1280 px a la derecha) */}
+          {panelItem && (
+            <div className="min-w-0 xl:order-2 xl:sticky xl:top-20">
+              <ProductPanel
+                product={panelItem}
+                forecast={panelForecast?.series ?? null}
+                forecastLoading={panelForecastLoading}
+                forecastError={panelForecastError}
+                onRetryForecast={() => void fetchPanelForecast(panelItem.id)}
+                explanation={panelExplain}
+                explainLoading={panelExplainLoading}
+                explainError={panelExplainError}
+                onRetryExplain={() => void fetchPanelExplain(panelItem.id)}
+                onClose={handleClosePanel}
+                onOpenDetail={() => {
+                  detailOriginRef.current = { kind: "row", id: panelItem.id };
+                  setDetailTarget({ id: panelItem.id, itemId: panelItem.item_id });
+                }}
+              />
             </div>
           )}
 
-          {/* KPIs del SKU */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <KpiCard
-              title="Σ Previsión media (28d)"
-              value={`${formatEs(totalMean, 1)} uds`}
-              subtitle={`Media diaria: ${formatEs(totalMean / 28, 2)} uds/día`}
-              icon={<TrendingUp aria-hidden="true" className="h-4 w-4" />}
-            />
-            <KpiCard
-              title="Σ Pedido recomendado (28d)"
-              value={`${formatEs(totalOrder, 0)} uds`}
-              badge={safetyBufferPct >= 0 ? `+${formatPct(safetyBufferPct, 0)}` : undefined}
-              badgeTone="emerald"
-              subtitle="Política de coste mínimo τ_c + CQR"
-              icon={<Package aria-hidden="true" className="h-4 w-4" />}
-            />
-            <KpiCard
-              title="Cuantil de pedido τ_c"
-              value={formatEs(forecastSeries.tau, 3)}
-              badge={forecastSeries.cat_id}
-              badgeTone="indigo"
-              subtitle={`Intervalo conformal: ${formatPct(intervalLevel * 100, 0)}`}
-              icon={<Target aria-hidden="true" className="h-4 w-4" />}
-            />
-            <KpiCard
-              title="Días desde última venta"
-              value={formatDaysSinceLastSale(forecastSeries.days_since_last_sale)}
-              badge={
-                forecastSeries.days_since_last_sale === null
-                  ? "Sin ventas"
-                  : forecastSeries.warning
-                    ? "Alerta ≥28d"
-                    : "Activa"
-              }
-              badgeTone={
-                forecastSeries.warning || forecastSeries.days_since_last_sale === null
-                  ? "amber"
-                  : "emerald"
-              }
-              subtitle="Medido en el origen de previsión"
-              icon={<Calendar aria-hidden="true" className="h-4 w-4" />}
-            />
-          </div>
-
-          {/* Gráfico de previsión */}
-          <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                  Serie temporal y previsión a 28 días ·{" "}
-                  <span className="font-mono text-indigo-600 dark:text-indigo-400">
-                    {forecastSeries.item_id}
-                  </span>
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Historia reciente (56d), media LightGBM, banda conformal 80 % y pedido diario
-                  redondeado.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setShowHistory((v) => !v)}
-                  aria-pressed={showHistory}
-                  className={`rounded-lg border px-2.5 py-1 font-medium transition ${
-                    showHistory
-                      ? "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300"
-                      : "border-slate-200 text-slate-500 dark:border-slate-700"
-                  }`}
-                >
-                  Historia 56d
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowOrder((v) => !v)}
-                  aria-pressed={showOrder}
-                  className={`rounded-lg border px-2.5 py-1 font-medium transition ${
-                    showOrder
-                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                      : "border-slate-200 text-slate-500 dark:border-slate-700"
-                  }`}
-                >
-                  Pedido τ_c
-                </button>
-              </div>
+          {/* Tabla */}
+          <section
+            ref={listRef}
+            tabIndex={-1}
+            aria-label={filter === "alerts" ? "Lista de alertas sin ventas" : "Todos los productos"}
+            className="min-w-0 overflow-hidden rounded-xl border border-dc-line bg-dc-surface focus:outline-none xl:order-1"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-dc-line px-3.5 py-2.5 text-xs text-dc-muted">
+              <span role="status" className="tabular-nums">
+                {filter === "alerts"
+                  ? `${formatEs(filteredItems.length, 0)} de ${formatEs(activeItems?.length ?? 0, 0)} alertas`
+                  : filteredItems.length === 0
+                    ? "0 resultados"
+                    : `${formatEs(paginatedAll.from, 0)}–${formatEs(paginatedAll.to, 0)} de ${formatEs(paginatedAll.total, 0)}`}
+              </span>
+              {filter === "alerts" && batchLoading && (
+                <span className="inline-flex items-center gap-1.5 text-dc-muted">
+                  <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin text-dc-indigo" />
+                  Cargando previsiones…
+                </span>
+              )}
             </div>
 
-            <figure
-              className="mt-4 h-80"
-              aria-label="Gráfica de líneas y áreas: historia reciente de ventas, previsión media a 28 días, banda conformal del 80 % y pedido diario recomendado."
-            >
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  accessibilityLayer
-                  data={chartData}
-                  margin={{ top: 10, right: 16, left: -10, bottom: 0 }}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fontSize: 11, fill: tickFill }}
-                    minTickGap={22}
-                  />
-                  <YAxis tick={{ fontSize: 11, fill: tickFill }} />
-                  <Tooltip
-                    contentStyle={TOOLTIP_STYLE}
-                    formatter={(value: unknown, name: string) => {
-                      if (name === "band" && Array.isArray(value)) {
-                        return [
-                          `${formatEs(Number(value[0]), 2)} – ${formatEs(Number(value[1]), 2)}`,
-                          "Banda 80 %",
-                        ];
-                      }
-                      const labels: Record<string, string> = {
-                        sales: "Ventas reales",
-                        mean: "Previsión (media)",
-                        order_qty: "Pedido τ_c",
-                      };
-                      return [formatEs(Number(value), 2), labels[name] || name];
-                    }}
-                  />
-                  {originLabel && (
-                    <ReferenceLine
-                      x={originLabel}
-                      stroke="#94a3b8"
-                      strokeDasharray="4 4"
-                      label={{
-                        value: "Origen",
-                        position: "top",
-                        fill: tickFill,
-                        fontSize: 11,
-                      }}
-                    />
-                  )}
-                  <Area
-                    type="monotone"
-                    dataKey="band"
-                    stroke="none"
-                    fill="#6366f1"
-                    fillOpacity={0.2}
-                    isAnimationActive={false}
-                  />
-                  {showOrder && (
-                    <Bar
-                      dataKey="order_qty"
-                      fill="#10b981"
-                      fillOpacity={0.55}
-                      radius={[4, 4, 0, 0]}
-                      barSize={10}
-                    />
-                  )}
-                  {showHistory && (
-                    <Line
-                      type="monotone"
-                      dataKey="sales"
-                      stroke="#38bdf8"
-                      strokeWidth={2}
-                      dot={false}
-                    />
-                  )}
-                  <Line
-                    type="monotone"
-                    dataKey="mean"
-                    stroke="#f43f5e"
-                    strokeWidth={2.5}
-                    dot={false}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </figure>
-          </div>
+            <div className="overflow-x-auto">
+              {filter === "alerts" ? (
+                <table className="w-full border-collapse text-[11px] sm:text-[13px]">
+                  <thead className="bg-dc-raised text-[11px] text-dc-muted sm:text-[12px]">
+                    <tr className="border-b border-dc-line">
+                      <th className="py-2 pr-1 pl-2 text-left font-medium sm:pr-2 sm:pl-3.5">
+                        Producto
+                      </th>
+                      <th className="hidden px-2 py-2 text-left font-medium sm:table-cell">
+                        Evolución
+                      </th>
+                      <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                        Sin ventas
+                      </th>
+                      <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                        <span className="sm:hidden" aria-hidden="true">
+                          Prev.
+                        </span>
+                        <span className="sr-only sm:not-sr-only">Previsto 28 días</span>
+                      </th>
+                      <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                        <span className="md:hidden" aria-hidden="true">
+                          Ped.
+                        </span>
+                        <span className="sr-only md:not-sr-only">Pedido 28 días</span>
+                      </th>
+                      <th className="py-2 pr-2 pl-1 text-right font-medium sm:pr-3.5 sm:pl-2">
+                        <span className="sr-only sm:not-sr-only">Acción</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dc-line">
+                    {visibleRows.map((item) => {
+                      const cached = alertForecasts.get(item.id);
+                      const totals = cached ? forecastTotals(cached.series) : null;
+                      const isExpanded = panelItem?.id === item.id;
+                      const catColor = CATEGORY_COLORS[item.cat_id] || THEME.indigo;
+                      const daysText = formatDaysSinceLastSale(item.days_since_last_sale);
+                      const daysCompact =
+                        item.days_since_last_sale === null
+                          ? "Nunca"
+                          : `${item.days_since_last_sale} d`;
+                      const prevLabel = totals
+                        ? formatUnits(totals.mean).replace(/ uds$/, "")
+                        : batchLoading
+                          ? "…"
+                          : "n/d";
+                      return (
+                        <tr
+                          key={item.id}
+                          className={isExpanded ? "bg-dc-raised" : "hover:bg-dc-raised/60"}
+                        >
+                          <td className="py-2 pr-1 pl-2 font-medium text-dc-ink tabular-nums sm:whitespace-nowrap sm:pr-2 sm:pl-3.5">
+                            <span className="block break-all sm:break-normal">{item.item_id}</span>
+                            <span className="mt-0.5 flex items-center gap-1 text-[10px] font-normal text-dc-muted sm:text-[11px]">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 shrink-0 rounded-[2px]"
+                                style={{ backgroundColor: catColor }}
+                              />
+                              {item.cat_id}
+                            </span>
+                          </td>
+                          <td className="hidden px-2 py-2 sm:table-cell">
+                            {cached ? (
+                              <MiniSparkline series={cached.series} width={88} height={26} />
+                            ) : batchLoading ? (
+                              <span className="text-xs text-dc-muted">…</span>
+                            ) : (
+                              <span className="text-xs text-dc-muted">n/d</span>
+                            )}
+                          </td>
+                          <td className="px-1 py-2 text-right font-medium whitespace-nowrap text-dc-amber tabular-nums sm:px-2">
+                            <span className="sm:hidden" aria-hidden="true">
+                              {daysCompact}
+                            </span>
+                            <span className="sr-only sm:not-sr-only">{daysText}</span>
+                          </td>
+                          <td className="px-1 py-2 text-right whitespace-nowrap text-dc-ink tabular-nums sm:px-2">
+                            {prevLabel}
+                          </td>
+                          <td className="px-1 py-2 text-right font-medium whitespace-nowrap text-dc-ink tabular-nums sm:px-2">
+                            {totals ? formatEs(totals.order, 0) : batchLoading ? "…" : "n/d"}
+                          </td>
+                          <td className="py-2 pr-2 pl-1 text-right whitespace-nowrap sm:pr-3.5 sm:pl-2">
+                            <button
+                              ref={(el) => {
+                                if (el) {
+                                  rowButtonRefs.current.set(item.id, el);
+                                } else {
+                                  rowButtonRefs.current.delete(item.id);
+                                }
+                              }}
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-label={`Inspeccionar ${item.item_id}`}
+                              onClick={() => openPanelFor(item)}
+                              className={`inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium transition sm:px-2 ${
+                                isExpanded
+                                  ? "border-dc-indigo bg-dc-indigo/15 text-dc-ink"
+                                  : "border-dc-line bg-dc-raised text-dc-ink hover:border-dc-control"
+                              }`}
+                            >
+                              <span className="hidden sm:inline">Inspeccionar</span>
+                              <ArrowRight
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3"
+                              />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {visibleRows.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-3 py-8 text-center text-sm text-dc-muted">
+                          No hay alertas que coincidan con el filtro.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              ) : (
+                <table className="w-full border-collapse text-[12px] sm:text-[13px]">
+                  <thead className="bg-dc-raised text-[11px] text-dc-muted sm:text-[12px]">
+                    <tr className="border-b border-dc-line">
+                      <th className="py-2 pr-1 pl-2.5 text-left font-medium sm:pr-2 sm:pl-3.5">
+                        Producto
+                      </th>
+                      <th className="hidden px-2 py-2 text-left font-medium sm:table-cell">
+                        Categoría
+                      </th>
+                      <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                        Sin ventas
+                      </th>
+                      <th className="hidden px-2 py-2 text-left font-medium md:table-cell">
+                        Aviso
+                      </th>
+                      <th className="py-2 pr-2.5 pl-1 text-right font-medium sm:pr-3.5 sm:pl-2">
+                        Acción
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dc-line">
+                    {visibleRows.map((item) => {
+                      const isExpanded = panelItem?.id === item.id;
+                      const catColor = CATEGORY_COLORS[item.cat_id] || THEME.indigo;
+                      return (
+                        <tr
+                          key={item.id}
+                          className={isExpanded ? "bg-dc-raised" : "hover:bg-dc-raised/60"}
+                        >
+                          <td className="py-2 pr-1 pl-2.5 font-medium whitespace-nowrap text-dc-ink tabular-nums sm:pr-2 sm:pl-3.5">
+                            <span className="block">{item.item_id}</span>
+                            <span className="mt-0.5 flex items-center gap-1 text-[11px] font-normal text-dc-muted sm:hidden">
+                              <span
+                                aria-hidden="true"
+                                className="h-1.5 w-1.5 shrink-0 rounded-[2px]"
+                                style={{ backgroundColor: catColor }}
+                              />
+                              {item.cat_id}
+                            </span>
+                          </td>
+                          <td className="hidden px-2 py-2 whitespace-nowrap text-dc-muted sm:table-cell">
+                            <span className="inline-flex items-center gap-1.5">
+                              <span
+                                aria-hidden="true"
+                                className="h-2 w-2 shrink-0 rounded-[2px]"
+                                style={{ backgroundColor: catColor }}
+                              />
+                              {item.cat_id}
+                            </span>
+                          </td>
+                          <td
+                            className={`px-1 py-2 text-right whitespace-nowrap tabular-nums sm:px-2 ${
+                              item.warning ? "font-medium text-dc-amber" : "text-dc-muted"
+                            }`}
+                          >
+                            {formatDaysSinceLastSale(item.days_since_last_sale)}
+                          </td>
+                          <td className="hidden px-2 py-2 text-xs md:table-cell">
+                            {item.warning ? (
+                              <span className="font-medium text-dc-amber">Alerta</span>
+                            ) : (
+                              <span className="text-dc-muted">—</span>
+                            )}
+                          </td>
+                          <td className="py-2 pr-2.5 pl-1 text-right whitespace-nowrap sm:pr-3.5 sm:pl-2">
+                            <button
+                              ref={(el) => {
+                                if (el) {
+                                  rowButtonRefs.current.set(item.id, el);
+                                } else {
+                                  rowButtonRefs.current.delete(item.id);
+                                }
+                              }}
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-label={`Inspeccionar ${item.item_id}`}
+                              onClick={() => openPanelFor(item)}
+                              className={`inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium transition sm:px-2 ${
+                                isExpanded
+                                  ? "border-dc-indigo bg-dc-indigo/15 text-dc-ink"
+                                  : "border-dc-line bg-dc-raised text-dc-ink hover:border-dc-control"
+                              }`}
+                            >
+                              <span className="hidden sm:inline">Inspeccionar</span>
+                              <ArrowRight
+                                aria-hidden="true"
+                                className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3"
+                              />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {visibleRows.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-3 py-8 text-center text-sm text-dc-muted">
+                          No hay productos que coincidan con el filtro.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
 
-          {/* Explicabilidad SHAP */}
-          {explanation && (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
-                    <Sparkles aria-hidden="true" className="h-4 w-4 text-indigo-500" />
-                    Explicabilidad TreeSHAP (escala log · factor ×exp(φ))
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Rojo empuja la previsión al alza (&gt;×1,00); azul la empuja a la baja
-                    (&lt;×1,00). Valor base:{" "}
-                    <span className="font-mono">
-                      exp({formatEs(explanation.base_value, 3)}) ={" "}
-                      {formatEs(Math.exp(explanation.base_value), 2)} uds/día
-                    </span>
-                    .
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs dark:border-slate-700 dark:bg-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setShapMode("summary")}
-                      aria-pressed={shapMode === "summary"}
-                      className={`rounded-lg px-3 py-1 font-medium transition ${
-                        shapMode === "summary"
-                          ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
-                          : "text-slate-600 dark:text-slate-400"
-                      }`}
-                    >
-                      Resumen 28d
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShapMode("daily")}
-                      aria-pressed={shapMode === "daily"}
-                      className={`rounded-lg px-3 py-1 font-medium transition ${
-                        shapMode === "daily"
-                          ? "bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white"
-                          : "text-slate-600 dark:text-slate-400"
-                      }`}
-                    >
-                      Día concreto (h)
-                    </button>
-                  </div>
-
-                  {shapMode === "daily" && (
-                    <select
-                      aria-label="Día de la previsión"
-                      value={selectedDayIndex}
-                      onChange={(e) => setSelectedDayIndex(Number(e.target.value))}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                    >
-                      {explanation.daily.map((d, idx) => (
-                        <option key={d.date} value={idx}>
-                          h={d.h} · {d.date} (ŷ={formatEs(Math.exp(d.raw_score), 2)})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
-              </div>
-
-              <figure
-                className="mt-4 h-80"
-                aria-label="Gráfica de barras horizontales con las variables que más pesan en la previsión: rojo sube la previsión y azul la baja."
-              >
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={shapChartData}
-                    layout="vertical"
-                    margin={{ top: 5, right: 24, left: 20, bottom: 5 }}
+            {/* Paginación solo en «Todos los productos» (CA2) */}
+            {filter === "all" && paginatedAll.total > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dc-line px-3.5 py-2.5 text-xs text-dc-muted">
+                <span className="tabular-nums">
+                  {formatEs(paginatedAll.from, 0)}–{formatEs(paginatedAll.to, 0)} de{" "}
+                  {formatEs(paginatedAll.total, 0)} · Página {paginatedAll.page} de{" "}
+                  {paginatedAll.pageCount}
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={paginatedAll.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-dc-control bg-dc-bg px-2.5 py-1 font-medium text-dc-ink transition hover:bg-dc-raised disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                    <XAxis type="number" tick={{ fontSize: 11, fill: tickFill }} />
-                    <YAxis
-                      type="category"
-                      dataKey="name"
-                      width={220}
-                      tick={{ fontSize: 11, fill: labelFill }}
-                    />
-                    <ReferenceLine x={0} stroke="#64748b" />
-                    <Tooltip
-                      cursor={{ fill: "rgba(99,102,241,0.08)" }}
-                      contentStyle={TOOLTIP_STYLE}
-                      formatter={(value: number) => [
-                        `φ = ${formatEs(value, 4)} (×${formatEs(Math.exp(value), 2)})`,
-                        "Contribución",
-                      ]}
-                    />
-                    <Bar dataKey="phi" radius={[4, 4, 4, 4]}>
-                      {shapChartData.map((entry) => (
-                        <Cell
-                          key={entry.feature}
-                          fill={entry.phi >= 0 ? "#f43f5e" : "#38bdf8"}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </figure>
-              <details className="mt-3 text-xs text-slate-600 dark:text-slate-300">
-                <summary className="cursor-pointer font-medium">Ver valores de la gráfica</summary>
-                <ul className="mt-2 space-y-1 font-mono">
-                  {shapChartData.map((row) => (
-                    <li key={row.feature}>
-                      {row.name}: φ = {formatEs(row.phi, 4)}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          )}
-        </>
+                    <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                    Anterior
+                  </button>
+                  <button
+                    type="button"
+                    disabled={paginatedAll.page >= paginatedAll.pageCount}
+                    onClick={() => setPage((p) => Math.min(paginatedAll.pageCount, p + 1))}
+                    className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-dc-control bg-dc-bg px-2.5 py-1 font-medium text-dc-ink transition hover:bg-dc-raised disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    Siguiente
+                    <ChevronRight aria-hidden="true" className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
       )}
     </div>
   );
