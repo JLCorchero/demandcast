@@ -1,6 +1,8 @@
 // Lógica pura del conmutador de política, hallazgo clave y filtro de alertas (T1b).
 
-import type { BacktestSummary, CategoryOverview, SeriesListItem } from "../types/api.ts";
+import type { BacktestSummary, CategoryOverview } from "../types/api.ts";
+
+export { filterProducts as filterWarnings } from "./productList.ts";
 
 export type Policy = "mean" | "optimal";
 
@@ -78,17 +80,4 @@ export function costRatioRange(
     min: Math.min(...ratios),
     max: Math.max(...ratios),
   };
-}
-
-export function filterWarnings(
-  items: SeriesListItem[],
-  category: string,
-  term: string,
-): SeriesListItem[] {
-  const normalized = term.trim().toUpperCase();
-  return items.filter((item) => {
-    if (category !== "ALL" && item.cat_id !== category) return false;
-    if (normalized && !item.item_id.toUpperCase().includes(normalized)) return false;
-    return true;
-  });
 }

@@ -24,6 +24,7 @@ import type {
 import { BacktestingView } from "./views/BacktestingView";
 import { OverviewView } from "./views/OverviewView";
 import { ProductExplorerView } from "./views/ProductExplorerView";
+import type { JumpRequest } from "./views/ProductExplorerView";
 import { WhatIfSimulatorView } from "./views/WhatIfSimulatorView";
 
 type TabId = "overview" | "explorer" | "simulator" | "backtesting";
@@ -46,11 +47,12 @@ export default function App() {
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
-  const [seriesList, setSeriesList] = useState<SeriesListItem[]>([]);
+  const [seriesList, setSeriesList] = useState<SeriesListItem[] | null>(null);
   const [summary, setSummary] = useState<BacktestSummary>(FALLBACK_SUMMARY);
-  const [selectedItemId, setSelectedItemId] = useState<string>("FOODS_3_090");
+  const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(null);
 
   const sequenceRef = useRef(createSequence());
+  const jumpSeqRef = useRef(0);
   const summarySourceRef = useRef<SummarySource>("respaldo");
 
   useEffect(() => {
@@ -86,12 +88,6 @@ export default function App() {
       if (overviewRes.status === "fulfilled") setOverview(overviewRes.value);
       if (seriesRes.status === "fulfilled") {
         setSeriesList(seriesRes.value.series);
-        const available = seriesRes.value.series;
-        if (available.length > 0) {
-          setSelectedItemId((prev) =>
-            available.some((s) => s.item_id === prev) ? prev : available[0].item_id,
-          );
-        }
       }
       if (summaryRes.status === "fulfilled") setSummary(summaryRes.value);
 
@@ -103,13 +99,11 @@ export default function App() {
       summarySourceRef.current = resolved.summarySource;
       setMissingEndpoints(resolved.missing);
       setApiStatus(resolved.status);
-    } catch (err: unknown) {
+    } catch {
       if (!sequenceRef.current.isCurrent(token)) return;
       setApiStatus("error");
       setMissingEndpoints([]);
-      setErrorMessage(
-        err instanceof Error ? err.message : "No se pudo conectar con la API de DemandCast.",
-      );
+      setErrorMessage("No se pudo conectar con la API de DemandCast.");
     }
   }, []);
 
@@ -118,9 +112,19 @@ export default function App() {
   }, [connectApi]);
 
   const handleInspectProduct = (itemId: string) => {
-    setSelectedItemId(itemId);
+    jumpSeqRef.current += 1;
+    setJumpRequest({ id: itemId, seq: jumpSeqRef.current });
     setActiveTab("explorer");
   };
+
+  const handleSelectNavTab = (tabId: TabId) => {
+    setJumpRequest(null);
+    setActiveTab(tabId);
+  };
+
+  const handleConsumeJump = useCallback((seq: number) => {
+    setJumpRequest((prev) => (prev && prev.seq === seq ? null : prev));
+  }, []);
 
   const dotClass =
     apiStatus === "ready"
@@ -160,7 +164,7 @@ export default function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => handleSelectNavTab(item.id)}
                 aria-current={active ? "page" : undefined}
                 className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 text-left text-[13px] font-medium whitespace-nowrap transition ${
                   active
@@ -237,7 +241,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => handleSelectNavTab(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium whitespace-nowrap transition ${
                     active
@@ -289,10 +293,13 @@ export default function App() {
 
           {activeTab === "explorer" && (
             <ProductExplorerView
+              overview={overview}
               seriesList={seriesList}
-              selectedItemId={selectedItemId}
-              onSelectItemId={setSelectedItemId}
-              apiReady={apiStatus === "ready" || apiStatus === "partial"}
+              apiStatus={apiStatus}
+              elapsedSeconds={elapsedSeconds}
+              jumpRequest={jumpRequest}
+              onConsumeJump={handleConsumeJump}
+              onRetry={() => void connectApi()}
             />
           )}
 
