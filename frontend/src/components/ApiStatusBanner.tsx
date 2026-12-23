@@ -25,18 +25,19 @@ export function ApiStatusBanner({
 
   if (status === "waking") {
     return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dc-line bg-dc-surface px-4 py-3 text-sm text-dc-ink"
-      >
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dc-line bg-dc-surface px-4 py-3 text-sm text-dc-ink">
         <div className="flex items-center gap-3">
           <Loader2 aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin text-dc-indigo" />
           <div>
-            <span className="font-semibold">Despertando la API…</span>{" "}
+            <span role="status" aria-live="polite">
+              <span className="font-semibold">Despertando la API…</span>{" "}
+              <span className="text-dc-muted">
+                El Space de Hugging Face duerme tras 48 h sin visitas y tarda un poco en arrancar
+              </span>
+            </span>{" "}
+            <span className="text-dc-muted tabular-nums">({elapsedSeconds} s).</span>{" "}
             <span className="text-dc-muted">
-              El Space de Hugging Face duerme tras 48 h sin visitas y tarda un poco en arrancar (
-              {elapsedSeconds} s). Mientras tanto puedes explorar <strong>Backtesting</strong> y el{" "}
+              Mientras tanto puedes explorar <strong>Backtesting</strong> y el{" "}
               <strong>Simulador What-If</strong>.
             </span>
           </div>

@@ -5,10 +5,13 @@ const esNumberCache = new Map<number, Intl.NumberFormat>();
 function getFormatter(decimals: number): Intl.NumberFormat {
   let fmt = esNumberCache.get(decimals);
   if (!fmt) {
-    fmt = new Intl.NumberFormat("es-ES", {
+    // En ES2022 lib `useGrouping` solo declara boolean, pero es-ES requiere "always" para 4 cifras (p. ej. 3.049).
+    const options = {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
-    });
+      useGrouping: "always",
+    } as unknown as Intl.NumberFormatOptions;
+    fmt = new Intl.NumberFormat("es-ES", options);
     esNumberCache.set(decimals, fmt);
   }
   return fmt;

@@ -1,33 +1,22 @@
-import { useMemo, useState } from "react";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Layers,
-  PiggyBank,
-  Search,
-  TrendingDown,
-} from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { KpiCard } from "../components/KpiCard";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, RefreshCw, Search } from "lucide-react";
+import type { ApiStatus } from "../lib/connection";
 import {
   CATEGORY_COLORS,
   formatDaysSinceLastSale,
   formatEs,
   formatEuros,
   formatPct,
-  TOOLTIP_STYLE,
 } from "../lib/format";
-import { useIsDark } from "../lib/useIsDark";
-import type { ApiStatus } from "../lib/connection";
+import {
+  costRatioRange,
+  filterWarnings,
+  interpolateSplit,
+  policyView,
+  savings,
+} from "../lib/policyToggle";
+import type { CostSplit, Policy } from "../lib/policyToggle";
+import { THEME } from "../lib/theme";
 import type { BacktestSummary, OverviewResponse } from "../types/api";
 
 interface OverviewViewProps {
@@ -35,6 +24,7 @@ interface OverviewViewProps {
   summary: BacktestSummary;
   apiStatus: ApiStatus;
   onSelectProduct: (itemId: string) => void;
+  onRetry?: () => void;
 }
 
 // Respaldo sin API: valores copiados de `/overview` con los artefactos de `model_version` b7d1819-dirty.
@@ -68,16 +58,111 @@ const DEFAULT_CATEGORIES = [
   },
 ];
 
+const ANIMATION_MS = 500;
+const HATCH_TRACK_STYLE = {
+  backgroundImage:
+    "repeating-linear-gradient(-45deg, #161e2b, #161e2b 5px, #212b3b 5px, #212b3b 10px)",
+};
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function sameSplit(a: CostSplit, b: CostSplit): boolean {
+  return a.cost === b.cost && a.stockout === b.stockout && a.overstock === b.overstock;
+}
+
 export function OverviewView({
   overview,
   summary,
+  apiStatus,
   onSelectProduct,
+  onRetry,
 }: OverviewViewProps) {
+  const [policy, setPolicy] = useState<Policy>("optimal");
   const [catFilter, setCatFilter] = useState<string>("ALL");
-  const isDark = useIsDark();
-  // Ticks de Recharts: #64748b en claro (AA), #94a3b8 en oscuro (sin cambios).
-  const tickFill = isDark ? "#94a3b8" : "#64748b";
   const [search, setSearch] = useState("");
+  const [announcement, setAnnouncement] = useState("");
+
+  const meanSplit = useMemo(() => policyView(summary, "mean"), [summary]);
+  const optimalSplit = useMemo(() => policyView(summary, "optimal"), [summary]);
+  const savingInfo = useMemo(() => savings(summary), [summary]);
+
+  const targetSplit = policy === "optimal" ? optimalSplit : meanSplit;
+  const targetCost = targetSplit.cost;
+  const targetStockout = targetSplit.stockout;
+  const targetOverstock = targetSplit.overstock;
+  const [displaySplit, setDisplaySplit] = useState<CostSplit>(targetSplit);
+  const displaySplitRef = useRef<CostSplit>(targetSplit);
+  const prevPolicyRef = useRef<Policy>(policy);
+  const prevTargetRef = useRef<CostSplit>(targetSplit);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const nextTarget: CostSplit = {
+      cost: targetCost,
+      stockout: targetStockout,
+      overstock: targetOverstock,
+    };
+    const policyChanged = prevPolicyRef.current !== policy;
+    const dataChanged = !sameSplit(prevTargetRef.current, nextTarget);
+
+    prevPolicyRef.current = policy;
+    prevTargetRef.current = nextTarget;
+
+    if (!policyChanged) {
+      if (!dataChanged) return;
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      displaySplitRef.current = nextTarget;
+      setDisplaySplit(nextTarget);
+      return;
+    }
+
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const finalMessage = `Coste por ventana: ${formatEuros(nextTarget.cost)}. Rotura: ${formatEuros(nextTarget.stockout)}. Sobrestock: ${formatEuros(nextTarget.overstock)}.`;
+
+    if (reducedMotion) {
+      displaySplitRef.current = nextTarget;
+      setDisplaySplit(nextTarget);
+      setAnnouncement(finalMessage);
+      return;
+    }
+
+    const from = displaySplitRef.current;
+    const start = window.performance.now();
+
+    const step = (now: number) => {
+      const linearT = Math.min(1, (now - start) / ANIMATION_MS);
+      const next = interpolateSplit(from, nextTarget, easeOutCubic(linearT));
+      displaySplitRef.current = next;
+      setDisplaySplit(next);
+      if (linearT < 1) {
+        rafRef.current = window.requestAnimationFrame(step);
+      } else {
+        rafRef.current = null;
+        setAnnouncement(finalMessage);
+      }
+    };
+
+    rafRef.current = window.requestAnimationFrame(step);
+  }, [policy, targetCost, targetStockout, targetOverstock]);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
 
   const directModel = summary.models.find((m) => m.model === "lightgbm_direct");
   const movingAverage = summary.models.find((m) => m.model === "moving_average_28");
@@ -85,290 +170,477 @@ export function OverviewView({
     directModel && movingAverage
       ? (1 - directModel.wape.mean / movingAverage.wape.mean) * 100
       : null;
-  const categories = overview?.categories ?? DEFAULT_CATEGORIES;
 
-  const filteredWarnings = useMemo(() => {
-    const list = overview?.warnings ?? [];
-    const term = search.trim().toUpperCase();
-    return list.filter((item) => {
-      if (catFilter !== "ALL" && item.cat_id !== catFilter) return false;
-      if (term && !item.item_id.toUpperCase().includes(term)) return false;
-      return true;
-    });
-  }, [overview, catFilter, search]);
+  const categories = overview?.categories ?? DEFAULT_CATEGORIES;
+  const maxSkus = Math.max(...categories.map((c) => c.n_series), 1);
+  const ratioRange = useMemo(() => costRatioRange(categories), [categories]);
+
+  const totalProducts =
+    overview?.n_series ?? categories.reduce((acc, c) => acc + c.n_series, 0);
+  const totalWarnings =
+    overview?.n_warnings ?? categories.reduce((acc, c) => acc + c.n_warnings, 0);
+
+  const allWarnings = useMemo(() => overview?.warnings ?? [], [overview]);
+  const filteredWarnings = useMemo(
+    () => filterWarnings(allWarnings, catFilter, search),
+    [allWarnings, catFilter, search],
+  );
+
+  const scaleMax = Math.max(meanSplit.cost, 1);
+  const stockoutPct = Math.max(0, (displaySplit.stockout / scaleMax) * 100);
+  const overstockPct = Math.max(0, (displaySplit.overstock / scaleMax) * 100);
 
   return (
-    <div className="space-y-6">
-      {/* Cabecera de sección */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-            Resumen Ejecutivo · Tienda CA_1
+    <div className="min-w-0 space-y-4">
+      {/* Anuncio accesible solo del valor final tras conmutar */}
+      <div className="sr-only" aria-live="polite">
+        {announcement}
+      </div>
+
+      {/* Cabecera del Resumen */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-dc-ink">
+            Resumen ejecutivo
           </h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Previsión diaria a 28 días con LightGBM global, intervalos conformales (CQR) y
-            política de pedido óptima en euros.
+          <p className="mt-1 text-[13px] text-dc-muted">
+            {overview
+              ? `Tienda CA_1 · Origen ${overview.origin} · Horizonte ${overview.horizon} días`
+              : "Tienda CA_1 · Previsión diaria a 28 días (LightGBM + CQR)"}
           </p>
         </div>
-        {overview && (
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
-            <span>Origen:</span>
-            <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
-              {overview.origin}
-            </span>
-            <span className="text-slate-300 dark:text-slate-700">|</span>
-            <span>Horizonte: {overview.horizon} días</span>
-          </div>
-        )}
-      </div>
 
-      {/* KPIs principales */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiCard
-          title="Catálogo activo (CA_1)"
-          value={formatEs(
-            overview?.n_series ?? categories.reduce((acc, c) => acc + c.n_series, 0),
-            0
-          )}
-          badge="3 categorías"
-          badgeTone="indigo"
-          subtitle="FOODS · HOUSEHOLD · HOBBIES (M5)"
-          icon={<Layers aria-hidden="true" className="h-4 w-4" />}
-        />
-        <KpiCard
-          title="Ahorro política τ_c + CQR"
-          value={formatEuros(summary.order_policy.saving_vs_direct_eur_mean)}
-          badge={`−${formatPct(summary.order_policy.saving_vs_direct_pct)}`}
-          badgeTone="emerald"
-          subtitle="Por ventana de 28d frente a pedir la media"
-          icon={<PiggyBank aria-hidden="true" className="h-4 w-4" />}
-        />
-        <KpiCard
-          title="WAPE LightGBM directo"
-          value={formatEs(directModel?.wape.mean, 3)}
-          badge={wapeGainPct === null ? "vs MA28" : `−${formatPct(wapeGainPct, 1)} vs MA28`}
-          badgeTone="emerald"
-          subtitle="Mejora estadísticamente real (bootstrap IC 95 %)"
-          icon={<TrendingDown aria-hidden="true" className="h-4 w-4" />}
-        />
-        <KpiCard
-          title="Alertas sin ventas (≥28d)"
-          value={formatEs(
-            overview?.n_warnings ?? categories.reduce((acc, c) => acc + c.n_warnings, 0),
-            0
-          )}
-          badge="Revisar stock"
-          badgeTone="amber"
-          subtitle="Posible rotura prolongada o descatalogación"
-          icon={<AlertTriangle aria-hidden="true" className="h-4 w-4" />}
-        />
-      </div>
-
-      {/* Categorías y política de pedido */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-2 dark:border-slate-800 dark:bg-slate-900/70">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Distribución por categoría
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Número de SKUs activos en tienda CA_1
-          </p>
-          <figure
-            className="mt-4 h-56"
-            aria-label="Gráfica de barras verticales: número de SKUs activos por categoría."
+        <div className="flex flex-col items-start gap-1.5 lg:items-end">
+          <div
+            role="group"
+            aria-label="Política de pedido"
+            className="inline-flex max-w-full flex-wrap rounded-lg border border-dc-control bg-dc-bg p-0.5 sm:flex-nowrap"
           >
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                accessibilityLayer
-                data={categories}
-                margin={{ top: 10, right: 10, left: -15, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.15)" />
-                <XAxis dataKey="cat_id" tick={{ fontSize: 12, fill: tickFill }} />
-                <YAxis tick={{ fontSize: 12, fill: tickFill }} />
-                <Tooltip
-                  cursor={{ fill: "rgba(99,102,241,0.08)" }}
-                  contentStyle={TOOLTIP_STYLE}
-                  formatter={(value: number) => [formatEs(value, 0), "SKUs"]}
-                />
-                <Bar dataKey="n_series" radius={[8, 8, 0, 0]}>
-                  {categories.map((entry) => (
-                    <Cell
-                      key={entry.cat_id}
-                      fill={CATEGORY_COLORS[entry.cat_id] || "#6366f1"}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </figure>
+            <button
+              type="button"
+              aria-pressed={policy === "mean"}
+              onClick={() => setPolicy("mean")}
+              className={`min-h-8 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition ${
+                policy === "mean"
+                  ? "bg-dc-accent text-white"
+                  : "text-dc-muted hover:text-dc-ink"
+              }`}
+            >
+              Pedir la media
+            </button>
+            <button
+              type="button"
+              aria-pressed={policy === "optimal"}
+              onClick={() => setPolicy("optimal")}
+              className={`min-h-8 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition ${
+                policy === "optimal"
+                  ? "bg-dc-accent text-white"
+                  : "text-dc-muted hover:text-dc-ink"
+              }`}
+            >
+              DemandCast · Cuantil óptimo
+            </button>
+          </div>
+          <p className="text-xs text-dc-muted">
+            Costes supuestos y documentados, no de Walmart
+          </p>
+        </div>
+      </div>
+
+      {/* Tarjeta principal: ahorro + coste animado + franja de 4 KPI */}
+      <section
+        aria-label="Impacto económico y métricas clave"
+        className="overflow-hidden rounded-xl border border-dc-line bg-dc-surface"
+      >
+        <div className="grid grid-cols-1 md:grid-cols-[1fr_1.22fr]">
+          {/* Izquierda: ahorro fijo */}
+          <div className="min-w-0 p-4 sm:px-5 sm:py-4.5">
+            <p className="text-[13px] text-dc-muted">Ahorro por ventana de 28 días</p>
+            <p className="mt-1.5 font-display text-[40px] leading-[1.08] font-semibold tracking-[-0.04em] text-dc-ink tabular-nums sm:text-[43px] lg:text-[48px]">
+              {formatEuros(savingInfo.eur)}
+            </p>
+            <p className="mt-1.5 text-[13.5px] font-medium text-dc-ink">
+              <span className="font-semibold text-dc-cyan-text tabular-nums">
+                −{formatPct(savingInfo.pct, 1)}
+              </span>{" "}
+              frente a pedir la media
+            </p>
+            {savingInfo.ciLow !== null && savingInfo.ciHigh !== null && (
+              <p className="mt-1 text-[13px] text-dc-muted tabular-nums">
+                IC 95 %: de {formatEs(savingInfo.ciLow, 0)} a {formatEuros(savingInfo.ciHigh)}
+              </p>
+            )}
+          </div>
+
+          {/* Derecha: coste por ventana con barra proporcional */}
+          <div className="min-w-0 border-t border-dc-line p-4 sm:px-5 sm:py-4.5 md:border-t-0 md:border-l">
+            <p className="text-[13px] text-dc-muted">Coste por ventana</p>
+            <p className="mt-1.5 font-display text-[25px] leading-tight font-semibold tracking-[-0.03em] text-dc-ink tabular-nums">
+              {formatEuros(displaySplit.cost)}
+            </p>
+
+            {/* Barra a escala de «Pedir la media» con pista rayada y hueco de 2 px */}
+            <div
+              className="mt-3 flex h-4 w-full overflow-hidden rounded-[4px] border border-dc-line"
+              style={HATCH_TRACK_STYLE}
+              aria-hidden="true"
+            >
+              <div
+                className="h-full shrink-0 bg-dc-indigo"
+                style={{ width: `${stockoutPct}%` }}
+              />
+              <div
+                className="ml-[2px] h-full shrink-0 bg-dc-cyan"
+                style={{ width: `max(0px, calc(${overstockPct}% - 2px))` }}
+              />
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2 text-[12.5px] text-dc-muted">
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-dc-indigo"
+                  />
+                  Rotura
+                </span>
+                <span className="mt-0.5 block text-[14px] font-semibold text-dc-ink tabular-nums">
+                  {formatEuros(displaySplit.stockout)}
+                </span>
+              </div>
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="h-2.5 w-2.5 shrink-0 rounded-[2px] bg-dc-cyan"
+                  />
+                  Sobrestock
+                </span>
+                <span className="mt-0.5 block text-[14px] font-semibold text-dc-ink tabular-nums">
+                  {formatEuros(displaySplit.overstock)}
+                </span>
+              </div>
+              <div className="min-w-0 text-right">
+                <span className="block truncate">Con la media</span>
+                <span className="mt-0.5 block text-[14px] font-semibold text-dc-ink tabular-nums">
+                  {formatEuros(meanSplit.cost)}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm lg:col-span-3 dark:border-slate-800 dark:bg-slate-900/70">
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Política de inventario óptima (τ_c) por categoría
+        {/* Franja inferior de 4 KPI */}
+        <div className="grid grid-cols-2 border-t border-dc-line lg:grid-cols-4">
+          <div className="min-w-0 px-4 py-3">
+            <span className="block font-display text-lg font-semibold tracking-[-0.02em] text-dc-ink tabular-nums">
+              {formatEs(directModel?.wape.mean, 3)}
+            </span>
+            <span className="block text-[12.5px] leading-snug text-dc-muted">
+              WAPE del modelo, media móvil {formatEs(movingAverage?.wape.mean, 3)}
+            </span>
+          </div>
+
+          <div className="min-w-0 border-l border-dc-line px-4 py-3">
+            <span className="block font-display text-lg font-semibold tracking-[-0.02em] text-dc-ink tabular-nums">
+              {wapeGainPct === null ? "n/d" : `−${formatPct(wapeGainPct, 1)}`}
+            </span>
+            <span className="block text-[12.5px] leading-snug text-dc-muted">
+              de WAPE frente a la media móvil
+            </span>
+          </div>
+
+          <div className="min-w-0 border-t border-dc-line px-4 py-3 lg:border-t-0 lg:border-l">
+            <span className="block font-display text-lg font-semibold tracking-[-0.02em] text-dc-ink tabular-nums">
+              {formatEs(totalProducts, 0)}
+            </span>
+            <span className="block text-[12.5px] leading-snug text-dc-muted">
+              productos con previsión
+            </span>
+          </div>
+
+          <div className="min-w-0 border-t border-l border-dc-line px-4 py-3 lg:border-t-0">
+            <a
+              href="#alertas"
+              className="group inline-flex flex-col items-start rounded-sm focus-visible:outline-2"
+            >
+              <span className="font-display text-lg font-semibold tracking-[-0.02em] text-dc-amber tabular-nums">
+                {formatEs(totalWarnings, 0)}
+              </span>
+              <span className="text-[12.5px] leading-snug text-dc-muted underline decoration-dc-control underline-offset-3 group-hover:text-dc-ink">
+                series sin ventas en 28 días o más
+              </span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* Dos columnas inferiores: categorías + alertas */}
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+        {/* Tabla por categoría con barra de SKUs y Hallazgo clave */}
+        <section
+          aria-labelledby="titulo-categorias"
+          className="min-w-0 rounded-xl border border-dc-line bg-dc-surface p-3.5 sm:p-4.5"
+        >
+          <h2
+            id="titulo-categorias"
+            className="font-display text-[15px] font-semibold tracking-[-0.005em] text-dc-ink"
+          >
+            Política de inventario óptima (τ*) por categoría
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Cuantil de pedido τ_c = margen / (margen + sobrestock). Penaliza roturas frente a
-            exceso de stock.
+          <p className="mt-0.5 text-[13px] text-dc-muted">
+            Margen de rotura y sobrestock supuestos. Cuantil τ* = margen / (margen + sobrestock).
           </p>
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full text-left text-sm">
+
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full border-collapse text-[12px] sm:text-[13px]">
               <thead>
-                <tr className="border-b border-slate-200 text-xs text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
-                  <th className="pb-2.5 font-medium">Categoría</th>
-                  <th className="pb-2.5 text-right font-medium">SKUs</th>
-                  <th className="pb-2.5 text-right font-medium">Margen rotura</th>
-                  <th className="pb-2.5 text-right font-medium">Sobrestock</th>
-                  <th className="pb-2.5 text-right font-medium">Cuantil τ_c</th>
-                  <th className="pb-2.5 text-right font-medium">Alertas</th>
+                <tr className="border-b border-dc-line text-[11px] text-dc-muted sm:text-[12.5px]">
+                  <th className="py-2 pr-1 text-left font-medium sm:pr-2">
+                    <span className="sm:hidden" aria-hidden="true">
+                      Cat.
+                    </span>
+                    <span className="sr-only sm:not-sr-only">Categoría</span>
+                  </th>
+                  <th className="px-1 py-2 text-right font-medium sm:px-2">SKUs</th>
+                  <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                    <span className="sm:hidden" aria-hidden="true">
+                      Margen
+                    </span>
+                    <span className="sr-only sm:not-sr-only">Margen (sup.)</span>
+                  </th>
+                  <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                    <span className="sm:hidden" aria-hidden="true">
+                      Sobr.
+                    </span>
+                    <span className="sr-only sm:not-sr-only">Sobrestock (sup.)</span>
+                  </th>
+                  <th className="px-1 py-2 text-right font-medium sm:px-2">τ*</th>
+                  <th className="py-2 pl-1 text-right font-medium sm:pl-2">Alertas</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {categories.map((cat) => (
-                  <tr key={cat.cat_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="py-3 font-medium text-slate-900 dark:text-white">
-                      <span className="inline-flex items-center gap-2">
+              <tbody className="divide-y divide-dc-line">
+                {categories.map((cat) => {
+                  const color = CATEGORY_COLORS[cat.cat_id] || THEME.indigo;
+                  const widthPct = (cat.n_series / maxSkus) * 100;
+                  return (
+                    <tr key={cat.cat_id}>
+                      <td className="py-2.5 pr-1 font-medium whitespace-nowrap text-dc-ink sm:pr-2">
+                        <span className="inline-flex items-center gap-1.5 sm:gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 shrink-0 rounded-[2px] sm:h-2.5 sm:w-2.5"
+                            style={{ backgroundColor: color }}
+                          />
+                          {cat.cat_id}
+                        </span>
+                      </td>
+                      <td className="px-1 py-2.5 text-right whitespace-nowrap text-dc-ink tabular-nums sm:px-2">
+                        {formatEs(cat.n_series, 0)}
                         <span
-                          className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: CATEGORY_COLORS[cat.cat_id] || "#6366f1" }}
-                        />
-                        {cat.cat_id}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right font-mono text-slate-600 dark:text-slate-300">
-                      {formatEs(cat.n_series, 0)}
-                    </td>
-                    <td className="py-3 text-right font-mono text-slate-600 dark:text-slate-300">
-                      {formatPct(cat.stockout_margin * 100, 0)}
-                    </td>
-                    <td className="py-3 text-right font-mono text-slate-600 dark:text-slate-300">
-                      {formatPct(cat.overstock_rate * 100, 0)}
-                    </td>
-                    <td className="py-3 text-right font-mono font-semibold text-indigo-600 dark:text-indigo-400">
-                      {formatEs(cat.tau, 3)}
-                    </td>
-                    <td className="py-3 text-right">
-                      <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-medium text-amber-800 dark:text-amber-400">
-                        {cat.n_warnings}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                          aria-hidden="true"
+                          className="mt-1 ml-auto block h-1.5 w-10 overflow-hidden rounded-full bg-dc-raised sm:w-20"
+                        >
+                          <span
+                            className="block h-full rounded-full"
+                            style={{ width: `${widthPct}%`, backgroundColor: color }}
+                          />
+                        </span>
+                      </td>
+                      <td className="px-1 py-2.5 text-right whitespace-nowrap text-dc-muted tabular-nums sm:px-2">
+                        {formatPct(cat.stockout_margin * 100, 0)}
+                      </td>
+                      <td className="px-1 py-2.5 text-right whitespace-nowrap text-dc-muted tabular-nums sm:px-2">
+                        {formatPct(cat.overstock_rate * 100, 0)}
+                      </td>
+                      <td className="px-1 py-2.5 text-right font-semibold whitespace-nowrap text-dc-ink tabular-nums sm:px-2">
+                        {formatEs(cat.tau, 3)}
+                      </td>
+                      <td className="py-2.5 pl-1 text-right font-medium whitespace-nowrap text-dc-amber tabular-nums sm:pl-2">
+                        {formatEs(cat.n_warnings, 0)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <p className="mt-4 rounded-xl bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-            <strong>Hallazgo clave:</strong> la rotura cuesta entre{" "}
-            {formatEs(Math.min(...categories.map((c) => c.stockout_margin / c.overstock_rate)), 1)}×
+
+          <p className="mt-3.5 rounded-lg border border-dc-line bg-dc-raised px-3.5 py-2.5 text-[13px] leading-relaxed text-dc-muted">
+            <strong className="font-semibold text-dc-ink">Hallazgo clave:</strong> la rotura
+            cuesta entre{" "}
+            <span className="text-dc-ink tabular-nums">
+              {ratioRange ? `${formatEs(ratioRange.min, 1)}×` : "n/d"}
+            </span>{" "}
             y{" "}
-            {formatEs(Math.max(...categories.map((c) => c.stockout_margin / c.overstock_rate)), 1)}×
-            más que el sobrestock según la categoría. Por eso pedir el cuantil{" "}
-            <span className="font-mono">τ_c</span> reduce el coste total en{" "}
-            <strong>
-              {formatEuros(summary.order_policy.saving_vs_direct_eur_mean)}/ventana (−
-              {formatPct(summary.order_policy.saving_vs_direct_pct, 1)})
+            <span className="text-dc-ink tabular-nums">
+              {ratioRange ? `${formatEs(ratioRange.max, 1)}×` : "n/d"}
+            </span>{" "}
+            más que el sobrestock según la categoría. Por eso pedir el cuantil τ_c reduce el coste
+            total en{" "}
+            <strong className="font-semibold text-dc-ink tabular-nums">
+              {formatEuros(savingInfo.eur)}/ventana (−{formatPct(savingInfo.pct, 1)})
             </strong>
             .
           </p>
-        </div>
-      </div>
+        </section>
 
-      {/* Tabla de alertas prioritarias */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/70">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Alertas prioritarias · Series sin ventas en ≥ 28 días
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Detectadas por auditoría SHAP: el modelo memoriza el nivel histórico vía{" "}
-              <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">item_id</code> y puede
-              sobre-prever si el producto lleva semanas roto o descatalogado.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar SKU..."
-                aria-label="Buscar SKU"
-                className="w-44 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pr-3 pl-8 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-              />
+        {/* Alertas sin ventas: las 62 en el DOM con desplazamiento propio igualado a la tarjeta de categorías en xl */}
+        <div className="relative min-w-0">
+          <section
+            id="alertas"
+            aria-labelledby="titulo-alertas"
+            className="flex min-w-0 scroll-mt-4 flex-col rounded-xl border border-dc-line bg-dc-surface p-3.5 sm:p-4.5 xl:absolute xl:inset-0"
+          >
+            <div className="flex shrink-0 flex-wrap items-baseline justify-between gap-2">
+              <h2
+                id="titulo-alertas"
+                className="font-display text-[15px] font-semibold tracking-[-0.005em] text-dc-ink"
+              >
+                Alertas sin ventas (≥ 28 días)
+              </h2>
+              {overview && (
+                <span className="text-xs text-dc-muted tabular-nums">
+                  {formatEs(filteredWarnings.length, 0)} de {formatEs(allWarnings.length, 0)}
+                </span>
+              )}
             </div>
-            <select
-              value={catFilter}
-              aria-label="Filtrar por categoría"
-              onChange={(e) => setCatFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-            >
-              <option value="ALL">Todas las categorías</option>
-              <option value="FOODS">FOODS</option>
-              <option value="HOUSEHOLD">HOUSEHOLD</option>
-              <option value="HOBBIES">HOBBIES</option>
-            </select>
-          </div>
-        </div>
+            <p className="mt-0.5 shrink-0 text-[13px] text-dc-muted">
+              El modelo memoriza el nivel histórico por producto y puede sobre-prever tras semanas
+              sin venta.
+            </p>
 
-        {!overview ? (
-          <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            Esperando conexión con la API para cargar las alertas en vivo de los 3.049 SKUs…
-          </div>
-        ) : (
-          <div className="mt-4 max-h-80 overflow-y-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-white dark:bg-slate-900">
-                <tr className="border-b border-slate-200 text-xs text-slate-500 uppercase dark:border-slate-800 dark:text-slate-400">
-                  <th className="pb-2.5 font-medium">Producto (SKU)</th>
-                  <th className="pb-2.5 font-medium">Categoría</th>
-                  <th className="pb-2.5 text-right font-medium">Días sin venta</th>
-                  <th className="pb-2.5 text-right font-medium">Acción</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {filteredWarnings.slice(0, 30).map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="py-2.5 font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                      {item.item_id}
-                    </td>
-                    <td className="py-2.5 text-xs text-slate-600 dark:text-slate-300">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: CATEGORY_COLORS[item.cat_id] || "#6366f1" }}
-                        />
-                        {item.cat_id}
-                      </span>
-                    </td>
-                    <td className="py-2.5 text-right font-mono text-xs font-semibold text-amber-700 dark:text-amber-400">
-                      {formatDaysSinceLastSale(item.days_since_last_sale)}
-                    </td>
-                    <td className="py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onSelectProduct(item.item_id)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-indigo-500/10 px-2.5 py-1 text-xs font-medium text-indigo-600 transition hover:bg-indigo-500/20 dark:text-indigo-400"
-                      >
-                        Inspeccionar
-                        <ArrowRight aria-hidden="true" className="h-3 w-3" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {filteredWarnings.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="py-6 text-center text-xs text-slate-500">
-                      No hay alertas que coincidan con el filtro.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+            <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
+              <div className="relative min-w-[140px] flex-1">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-dc-muted"
+                />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar SKU…"
+                  aria-label="Buscar SKU"
+                  className="min-h-8 w-full rounded-lg border border-dc-control bg-dc-bg py-1 pr-2.5 pl-8 text-[13px] text-dc-ink placeholder:text-dc-muted"
+                />
+              </div>
+              <select
+                value={catFilter}
+                aria-label="Filtrar por categoría"
+                onChange={(e) => setCatFilter(e.target.value)}
+                className="min-h-8 w-full max-w-full rounded-lg border border-dc-control bg-dc-bg py-1 pr-7 pl-2.5 text-[13px] text-dc-ink sm:w-auto"
+              >
+                <option value="ALL">Todas las categorías</option>
+                <option value="FOODS">FOODS</option>
+                <option value="HOUSEHOLD">HOUSEHOLD</option>
+                <option value="HOBBIES">HOBBIES</option>
+              </select>
+            </div>
+
+            {!overview ? (
+              apiStatus === "waking" ? (
+                <div className="mt-3 flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed border-dc-line px-4 py-8 text-center text-[13px] text-dc-muted">
+                  Esperando conexión con la API para cargar las alertas…
+                </div>
+              ) : (
+                <div className="mt-3 flex min-h-0 flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-dc-control px-4 py-6 text-center text-[13px] text-dc-muted">
+                  <p>No se pudieron cargar las alertas en vivo de la API.</p>
+                  {onRetry && (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="mt-3 inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-dc-accent px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+                    >
+                      <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                      Reintentar
+                    </button>
+                  )}
+                </div>
+              )
+            ) : (
+              <div
+                role="region"
+                aria-label="Lista de alertas sin ventas"
+                className="mt-3 max-h-[340px] min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-lg border border-dc-line xl:max-h-none"
+              >
+                <table className="w-full border-collapse text-[12px] sm:text-[13px]">
+                  <thead className="sticky top-0 bg-dc-raised">
+                    <tr className="border-b border-dc-line text-[12px] text-dc-muted">
+                      <th className="py-2 pr-1 pl-2 text-left font-medium sm:pr-2 sm:pl-3">
+                        Producto
+                      </th>
+                      <th className="hidden px-2 py-2 text-left font-medium sm:table-cell">
+                        Categoría
+                      </th>
+                      <th className="px-1 py-2 text-right font-medium whitespace-nowrap sm:px-2">
+                        Sin venta
+                      </th>
+                      <th className="py-2 pr-2 pl-1 text-right font-medium sm:pr-3 sm:pl-2">
+                        Acción
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-dc-line">
+                    {filteredWarnings.map((item) => (
+                      <tr key={item.id} className="hover:bg-dc-raised/60">
+                        <td className="py-2 pr-1 pl-2 font-medium whitespace-nowrap text-dc-ink tabular-nums sm:py-1.5 sm:pr-2 sm:pl-3">
+                          <span className="block">{item.item_id}</span>
+                          <span className="mt-0.5 flex items-center gap-1 text-[11px] font-normal text-dc-muted sm:hidden">
+                            <span
+                              aria-hidden="true"
+                              className="h-1.5 w-1.5 shrink-0 rounded-[2px]"
+                              style={{
+                                backgroundColor: CATEGORY_COLORS[item.cat_id] || THEME.indigo,
+                              }}
+                            />
+                            {item.cat_id}
+                          </span>
+                        </td>
+                        <td className="hidden px-2 py-1.5 whitespace-nowrap text-dc-muted sm:table-cell">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span
+                              aria-hidden="true"
+                              className="h-2 w-2 shrink-0 rounded-[2px]"
+                              style={{
+                                backgroundColor: CATEGORY_COLORS[item.cat_id] || THEME.indigo,
+                              }}
+                            />
+                            {item.cat_id}
+                          </span>
+                        </td>
+                        <td className="px-1 py-2 text-right font-medium whitespace-nowrap text-dc-amber tabular-nums sm:px-2 sm:py-1.5">
+                          {formatDaysSinceLastSale(item.days_since_last_sale)}
+                        </td>
+                        <td className="py-2 pr-2 pl-1 text-right whitespace-nowrap sm:py-1.5 sm:pr-3 sm:pl-2">
+                          <button
+                            type="button"
+                            onClick={() => onSelectProduct(item.item_id)}
+                            aria-label={`Inspeccionar ${item.item_id}`}
+                            className="inline-flex min-h-7 min-w-7 items-center justify-center gap-1 rounded-md border border-dc-line bg-dc-raised px-1.5 py-0.5 text-xs font-medium text-dc-ink transition hover:border-dc-control sm:px-2"
+                          >
+                            <span className="hidden sm:inline">Inspeccionar</span>
+                            <ArrowRight
+                              aria-hidden="true"
+                              className="h-3.5 w-3.5 shrink-0 sm:h-3 sm:w-3"
+                            />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredWarnings.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-6 text-center text-[13px] text-dc-muted">
+                          No hay alertas que coincidan con el filtro.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
     </div>
   );

@@ -174,8 +174,9 @@ export default function App() {
                 />
                 <span>{item.label}</span>
                 {item.id === "explorer" && warningCount !== undefined && (
-                  <span className="ml-auto font-mono text-xs text-dc-amber tabular-nums">
+                  <span className="ml-auto text-xs text-dc-amber tabular-nums">
                     {warningCount}
+                    <span className="sr-only"> alertas</span>
                   </span>
                 )}
               </button>
@@ -250,8 +251,9 @@ export default function App() {
                   />
                   <span>{item.label}</span>
                   {item.id === "explorer" && warningCount !== undefined && (
-                    <span className="font-mono text-[11px] text-dc-amber tabular-nums">
+                    <span className="text-[11px] text-dc-amber tabular-nums">
                       {warningCount}
+                      <span className="sr-only"> alertas</span>
                     </span>
                   )}
                 </button>
@@ -281,6 +283,7 @@ export default function App() {
               summary={summary}
               apiStatus={apiStatus}
               onSelectProduct={handleInspectProduct}
+              onRetry={() => void connectApi()}
             />
           )}
 
